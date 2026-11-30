@@ -20,22 +20,12 @@ function fixtures() {
     create: jest.fn(async () => account('kc-1')),
     setTemporaryPassword: jest.fn(async () => undefined),
   };
-  const roles = { findByName: jest.fn(async () => ({ name: 'admin' })) };
-  const userRoles = {
-    findByUserId: jest.fn(
-      async () => null as { userId: string; roleName: string } | null,
-    ),
-    set: jest.fn(async (userId: string, roleName: string) => ({
-      userId,
-      roleName,
-    })),
+  const profiles = {
+    findByUserId: jest.fn(async () => null as object | null),
+    update: jest.fn(async () => ({})),
   };
-  const seeder = new AdminSeeder(
-    identity as never,
-    roles as never,
-    userRoles as never,
-  );
-  return { identity, roles, userRoles, seeder };
+  const seeder = new AdminSeeder(identity as never, profiles as never);
+  return { identity, profiles, seeder };
 }
 
 describe('readAdminSeedSettings', () => {
@@ -81,8 +71,8 @@ describe('readAdminSeedSettings', () => {
 });
 
 describe('AdminSeeder', () => {
-  it('creates the account, sets a temporary password and assigns admin', async () => {
-    const { identity, userRoles, seeder } = fixtures();
+  it('creates the account and sets a temporary password', async () => {
+    const { identity, profiles, seeder } = fixtures();
     expect(await seeder.seed(config)).toEqual({
       userId: 'kc-1',
       created: true,
@@ -95,10 +85,10 @@ describe('AdminSeeder', () => {
       'kc-1',
       config.password,
     );
-    expect(userRoles.set).toHaveBeenCalledWith('kc-1', 'admin');
+    expect(profiles.update).toHaveBeenCalledWith('kc-1', {});
   });
   it('never resets the password of an existing account', async () => {
-    const { identity, userRoles, seeder } = fixtures();
+    const { identity, seeder } = fixtures();
     identity.findByUsername.mockResolvedValue(account('kc-9'));
     expect(await seeder.seed(config)).toEqual({
       userId: 'kc-9',
@@ -106,32 +96,46 @@ describe('AdminSeeder', () => {
     });
     expect(identity.create).not.toHaveBeenCalled();
     expect(identity.setTemporaryPassword).not.toHaveBeenCalled();
-    expect(userRoles.set).toHaveBeenCalledWith('kc-9', 'admin');
   });
-  it('does not undo a deliberate demotion', async () => {
-    const { identity, userRoles, seeder } = fixtures();
+  it('creates a missing profile for an existing Keycloak account', async () => {
+    const { identity, profiles, seeder } = fixtures();
     identity.findByUsername.mockResolvedValue(account('kc-9'));
-    userRoles.findByUserId.mockResolvedValue({
-      userId: 'kc-9',
-      roleName: 'user',
-    });
     await seeder.seed(config);
-    expect(userRoles.set).not.toHaveBeenCalled();
+    expect(profiles.update).toHaveBeenCalledWith('kc-9', {});
+    expect(identity.setTemporaryPassword).not.toHaveBeenCalled();
   });
-  it('fails when the admin role was not seeded, before touching Keycloak', async () => {
-    const { identity, roles, seeder } = fixtures();
-    roles.findByName.mockResolvedValue(null as never);
-    await expect(seeder.seed(config)).rejects.toThrow('Admin role is missing');
-    expect(identity.findByUsername).not.toHaveBeenCalled();
+  it('preserves an existing profile on repeated runs', async () => {
+    const { identity, profiles, seeder } = fixtures();
+    identity.findByUsername.mockResolvedValue(account('kc-9'));
+    profiles.findByUserId.mockResolvedValue({ phoneNumber: '0123456789' });
+    await seeder.seed(config);
+    await seeder.seed(config);
+    expect(profiles.update).not.toHaveBeenCalled();
+    expect(identity.setTemporaryPassword).not.toHaveBeenCalled();
+  });
+  it('retries a failed profile write without resetting an existing password', async () => {
+    const { identity, profiles, seeder } = fixtures();
+    identity.findByUsername.mockResolvedValue(account('kc-9'));
+    profiles.update.mockRejectedValueOnce(
+      new Error('Profile storage unavailable'),
+    );
+    await expect(seeder.seed(config)).rejects.toThrow(
+      'Profile storage unavailable',
+    );
+    await expect(seeder.seed(config)).resolves.toEqual({
+      userId: 'kc-9',
+      created: false,
+    });
+    expect(identity.setTemporaryPassword).not.toHaveBeenCalled();
+    expect(profiles.update).toHaveBeenCalledTimes(2);
   });
   it('explains a half-finished creation without leaking the password', async () => {
-    const { identity, userRoles, seeder } = fixtures();
+    const { identity, seeder } = fixtures();
     identity.setTemporaryPassword.mockRejectedValue(new Error(config.password));
     const error = await seeder.seed(config).catch((e: Error) => e);
     expect(error).toMatchObject({
       message: expect.stringContaining('password reset'),
     });
     expect((error as Error).message).not.toContain(config.password);
-    expect(userRoles.set).not.toHaveBeenCalled();
   });
 });

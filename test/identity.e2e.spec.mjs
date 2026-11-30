@@ -2,6 +2,8 @@ import { test } from '@jest/globals';
 // Uses a disposable realm/database; does not modify the dev pm realm.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
@@ -11,6 +13,7 @@ import { verifyMongoRepository } from './mongo.integration.mjs';
 const require = createRequire(import.meta.url);
 const appDir = fileURLToPath(new URL('../', import.meta.url));
 const gatewayDir = path.resolve(appDir, '../api-gateway');
+const authorizationDir = path.resolve(appDir, '../w-authorization');
 const gatewayRequire = createRequire(path.join(gatewayDir, 'package.json'));
 const { NestFactory } = require('@nestjs/core');
 const { SMTPServer } = require('smtp-server');
@@ -34,7 +37,15 @@ test('gateway, identity service and real dependencies', async () => {
   const mongo =
     process.env.IDENTITY_TEST_MONGO_URI ??
     'mongodb://admin:admin123@localhost:27017/?authSource=admin';
-  let masterToken, registry, service, gateway, http, testError, smtp;
+  let masterToken,
+    registry,
+    service,
+    authorization,
+    gateway,
+    http,
+    testError,
+    smtp;
+  let authorizationOutput = '';
   const cleanupErrors = [];
   async function cleanup(action) {
     try {
@@ -144,15 +155,21 @@ test('gateway, identity service and real dependencies', async () => {
       firstName: 'Test',
       lastName: 'Admin',
       emailVerified: true,
-      realmRoles: ['admin'],
       credentials: [
         { type: 'password', value: 'Test-Only-Password!42', temporary: false },
       ],
     });
     await master('realms', 'POST', fixture);
+    const admins = await (
+      await master(`realms/${realm}/users?username=test-admin&exact=true`)
+    ).json();
+    assert.equal(admins.length, 1, 'Fixture admin exists');
+    const adminId = admins[0].id;
     const registryPort = await freePort();
     const tcpPort = await freePort();
     const healthPort = await freePort();
+    const authorizationPort = await freePort();
+    const authorizationHealthPort = await freePort();
     registry = await createRegistryApp(
       { config: { port: registryPort, leaseTtlMs: 3000, bodyLimit: '64kb' } },
       false,
@@ -186,6 +203,35 @@ test('gateway, identity service and real dependencies', async () => {
       KEYCLOAK_CLIENT_ID: 'identity-service',
       KEYCLOAK_CLIENT_SECRET: 'dev-identity-secret',
     });
+    // One shared database for every service (same as production config): identity and
+    // authorization must coexist without clashing collections or indexes.
+    const authorizationMongo = new URL(mongo);
+    authorizationMongo.pathname = '/' + database;
+    // Real entrypoint (dist/main.js), so the e2e exercises the bootstrap that ships.
+    authorization = spawn(
+      process.execPath,
+      [path.join(authorizationDir, 'dist/main.js')],
+      {
+        cwd: authorizationDir,
+        env: {
+          ...process.env,
+          PORT: String(authorizationPort),
+          HEALTH_PORT: String(authorizationHealthPort),
+          AUTHORIZATION_HOST: '127.0.0.1',
+          SERVICE_NAME: 'w-authorization',
+          SERVICE_INSTANCE_ID: `${realm}-authorization`,
+          MONGODB_URI: authorizationMongo.toString(),
+          BOOTSTRAP_ADMIN_USER_ID: adminId,
+        },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
+    authorization.stdout.on('data', (chunk) => {
+      authorizationOutput += chunk;
+    });
+    authorization.stderr.on('data', (chunk) => {
+      authorizationOutput += chunk;
+    });
     const { AppModule } = require('../dist/app.module.js');
     service = await NestFactory.create(AppModule, {
       logger: false,
@@ -201,6 +247,7 @@ test('gateway, identity service and real dependencies', async () => {
     gateway = await buildGateway({
       project: 'identity',
       auth: { issuer: `${keycloak}/realms/${realm}`, audience: 'w-identity' },
+      authz: { cacheTtlMs: 1, cacheMaxEntries: 100 },
       specPath: path.join(gatewayDir, 'specs/identity/openapi.yml'),
       specsDir: path.join(gatewayDir, 'specs'),
       discovery: {
@@ -214,7 +261,10 @@ test('gateway, identity service and real dependencies', async () => {
     });
     for (
       let i = 0;
-      i < 100 && !(await gateway.discovery.resolve('identity.me.get')).length;
+      i < 100 &&
+      (!(await gateway.discovery.resolve('identity.me.get')).length ||
+        !(await gateway.discovery.resolve('authorization.access.resolve'))
+          .length);
       i++
     )
       await new Promise((resolve) => setTimeout(resolve, 100));
@@ -222,6 +272,11 @@ test('gateway, identity service and real dependencies', async () => {
       (await gateway.discovery.resolve('identity.me.get')).length,
       1,
       'Real service discovery registration',
+    );
+    assert.equal(
+      (await gateway.discovery.resolve('authorization.access.resolve')).length,
+      1,
+      `Authorization registration: ${authorizationOutput}`,
     );
     http = await createGatewayApp(gateway);
     await http.init();
@@ -240,7 +295,6 @@ test('gateway, identity service and real dependencies', async () => {
       },
       201,
     );
-    assert.ok(account.roles.includes('user'));
     const id = account.userId;
     await request(
       'POST',
@@ -295,7 +349,29 @@ test('gateway, identity service and real dependencies', async () => {
     );
     assert.equal((await request('GET', '/me', userToken)).profile.locale, 'vi');
     await request('GET', '/users', userToken, undefined, 403);
-    await request('PUT', `/users/${id}/roles/admin`, userToken, undefined, 403);
+    const roles = await request('GET', '/roles', adminToken);
+    assert.deepEqual(roles.items.map((role) => role.key).sort(), [
+      'admin',
+      'member',
+      'senior-manager',
+    ]);
+    const lastAdmin = await request(
+      'PUT',
+      `/users/${adminId}/role`,
+      adminToken,
+      { roleKey: 'member' },
+      409,
+    );
+    assert.equal(lastAdmin.code, 'LAST_ADMIN_PROTECTED');
+    const assignment = await request('PUT', `/users/${id}/role`, adminToken, {
+      roleKey: 'senior-manager',
+    });
+    assert.equal(assignment.userId, id);
+    assert.equal(assignment.role.key, 'senior-manager');
+    // Allow the gateway's test TTL to expire after the earlier denied request.
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const seniorPage = await request('GET', '/users?search=alice', userToken);
+    assert.equal(seniorPage.items.length, 1);
     const page = await request(
       'GET',
       '/users?search=alice&limit=1',
@@ -319,34 +395,6 @@ test('gateway, identity service and real dependencies', async () => {
       `/users/${id}`,
       adminToken,
       { username: 'other' },
-      400,
-    );
-    const roles = await request('GET', '/roles', adminToken);
-    assert.deepEqual(roles.items.sort(), ['admin', 'user']);
-    await request(
-      'PUT',
-      `/users/${id}/roles/admin`,
-      adminToken,
-      undefined,
-      204,
-    );
-    assert.ok(
-      (await request('GET', `/users/${id}`, adminToken)).roles.includes(
-        'admin',
-      ),
-    );
-    await request(
-      'DELETE',
-      `/users/${id}/roles/admin`,
-      adminToken,
-      undefined,
-      204,
-    );
-    await request(
-      'PUT',
-      `/users/${id}/roles/realm-admin`,
-      adminToken,
-      undefined,
       400,
     );
     await request('GET', '/users/missing', adminToken, undefined, 404);
@@ -420,10 +468,11 @@ test('gateway, identity service and real dependencies', async () => {
       (await request('GET', `/users/${id}`, adminToken)).enabled,
       false,
     );
-    assert.deepEqual(
-      await (await master(`realms/${realm}/users/${id}/sessions`)).json(),
-      [],
-    );
+    const sessions = await (
+      await master(`realms/${realm}/users/${id}/sessions`)
+    ).json();
+    assert.ok(Array.isArray(sessions));
+    assert.equal(sessions.length, 0);
     await request(
       'PATCH',
       `/users/${id}/status`,
@@ -442,7 +491,7 @@ test('gateway, identity service and real dependencies', async () => {
       503,
     );
     console.log(
-      'PASS E2E: verified JWT → HTTP gateway → real registry → TCP → Keycloak/MongoDB; admin/user permissions, CRUD, roles, profile, SMTP failure/success captured locally, disable/session and storage failure',
+      'PASS E2E: verified JWT → HTTP gateway → real registry → TCP → Keycloak/MongoDB; admin/user permissions, CRUD, profile, SMTP failure/success captured locally, disable/session and storage failure',
     );
   } catch (error) {
     testError = error;
@@ -453,6 +502,16 @@ test('gateway, identity service and real dependencies', async () => {
       await cleanup(() => gateway.transport.close());
     }
     if (service) await cleanup(() => service.close());
+    if (
+      authorization &&
+      authorization.exitCode === null &&
+      authorization.signalCode === null
+    )
+      await cleanup(async () => {
+        const exited = once(authorization, 'exit');
+        authorization.kill('SIGTERM');
+        await exited;
+      });
     if (process.env.RABBITMQ_QUEUE === realm)
       await cleanup(async () => {
         const broker = await amqp.connect(process.env.RABBITMQ_URI);

@@ -1,51 +1,36 @@
 /**
- * One-off script: creates the bootstrap admin (Keycloak user + MongoDB role).
+ * One-off script: ensures the admin account in Keycloak and its local MongoDB profile exist.
  *   npm run seed:admin   (reads SEED_ADMIN_USERNAME / _EMAIL / _PASSWORD from .env)
  * Idempotent. Loads only what it needs: no TCP server, RabbitMQ, discovery or health.
  */
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
-import { DatabaseModule } from '@lib-infrastructure/database';
 import {
   KeycloakHttpClient,
   KeycloakModule,
 } from '@lib-infrastructure/keycloak';
-import {
-  IDENTITY_PROVIDER,
-  PERMISSION_REPOSITORY,
-  ROLE_REPOSITORY,
-  USER_ROLE_REPOSITORY,
-} from './bootstrap/tokens';
+import { DatabaseModule } from '@lib-infrastructure/database';
+import { IDENTITY_PROVIDER, USER_REPOSITORY } from './bootstrap/tokens';
+import { UserRepository } from './infrastructure/persistence/mongoose/user/user.repository';
 import { AdminSeeder, readAdminSeedSettings } from './bootstrap/admin.seeder';
-import { RbacSeeder } from './bootstrap/rbac.seeder';
 import { KeycloakIdentityAdapter } from './infrastructure/keycloak/keycloak-identity.adapter';
-import { PermissionRepository } from './infrastructure/persistence/mongoose/permission/permission.repository';
-import { RoleRepository } from './infrastructure/persistence/mongoose/role/role.repository';
-import { UserRoleRepository } from './infrastructure/persistence/mongoose/user/user-role.repository';
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
-    DatabaseModule,
-    DatabaseModule.forFeature([
-      PermissionRepository,
-      RoleRepository,
-      UserRoleRepository,
-    ]),
     KeycloakModule,
+    DatabaseModule,
+    DatabaseModule.forFeature([UserRepository]),
   ],
   providers: [
-    { provide: PERMISSION_REPOSITORY, useExisting: PermissionRepository },
-    { provide: ROLE_REPOSITORY, useExisting: RoleRepository },
-    { provide: USER_ROLE_REPOSITORY, useExisting: UserRoleRepository },
     {
       provide: IDENTITY_PROVIDER,
       inject: [KeycloakHttpClient],
       useFactory: (client: KeycloakHttpClient) =>
         new KeycloakIdentityAdapter(client),
     },
-    RbacSeeder,
+    { provide: USER_REPOSITORY, useExisting: UserRepository },
     AdminSeeder,
   ],
 })
@@ -62,7 +47,6 @@ async function main(): Promise<void> {
     if (settings.status === 'missing')
       throw new Error('SEED_ADMIN_USERNAME is not set');
     if (settings.status === 'invalid') throw new Error(settings.problem);
-    // init() runs onModuleInit (models/indexes) and RbacSeeder, so the admin role exists.
     await app.init();
     const { userId, created } = await app
       .get(AdminSeeder)
@@ -71,6 +55,10 @@ async function main(): Promise<void> {
       created
         ? `Admin "${settings.config.username}" created (id ${userId}) with a temporary password; it must be changed at first login.`
         : `Admin "${settings.config.username}" already exists (id ${userId}); password left untouched.`,
+    );
+    console.log(`Local profile ensured in users (Keycloak id ${userId}).`);
+    console.log(
+      `Next: set BOOTSTRAP_ADMIN_USER_ID=${userId} in w-authorization so this user gets the admin role.`,
     );
   } finally {
     await app.close();

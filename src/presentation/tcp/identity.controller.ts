@@ -1,4 +1,3 @@
-import { GetMyAccessQuery } from '../../application/queries/access.queries';
 import { Controller, Logger, UseFilters } from '@nestjs/common';
 import { MessagePattern, Payload } from '@nestjs/microservices';
 import type { GatewayRequest } from './contracts/gateway.contracts';
@@ -106,12 +105,6 @@ export class IdentityController {
           actorOf(req),
         ),
       ),
-    );
-  }
-  @MessagePattern('identity.me.permissions')
-  permissions(@Payload() req: GatewayRequest) {
-    return this.run(req, () =>
-      this.queries.execute(new GetMyAccessQuery(actorOf(req))),
     );
   }
   @MessagePattern('identity.me.get')

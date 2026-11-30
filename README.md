@@ -1,10 +1,10 @@
 # w-identity
 
-NestJS service theo Clean Architecture, nhận request qua TCP và RabbitMQ. Kế hoạch và checklist: [documents/PLAN.md](documents/PLAN.md).
+NestJS service theo Clean Architecture, nhận request qua TCP và RabbitMQ. Kế hoạch và checklist: [PLAN.md](../../knowledge-base/projects/w-identity/documents/PLAN.md) (trong knowledge-base).
 
 ## Đọc code để ôn phỏng vấn
 
-Đọc [KNOWLEDGE.md](documents/KNOWLEDGE.md#13-bài-thực-hành-và-câu-trả-lời-phỏng-vấn) để lần theo luồng `UpdateMyProfile`, phân biệt chiều import với chiều gọi hàm, rồi luyện [câu hỏi tình huống](documents/INTERVIEW-QUESTIONS.md). Bản học tương tác là [Knowledge Base](../../knowledge-base/index.html#clean-architecture); sinh lại từ Markdown bằng `npm exec nx -- run w-identity:docs:knowledge` tại workspace root.
+Đọc [KNOWLEDGE.md](../../knowledge-base/projects/w-identity/documents/KNOWLEDGE.md#13-bài-thực-hành-và-câu-trả-lời-phỏng-vấn) để lần theo luồng `UpdateMyProfile`, phân biệt chiều import với chiều gọi hàm, rồi luyện [câu hỏi tình huống](../../knowledge-base/projects/w-identity/documents/INTERVIEW-QUESTIONS.md). Bản học tương tác là [Knowledge Base](../../knowledge-base/index.html#clean-architecture); sinh lại từ Markdown bằng `node knowledge-base/build-handbook.mjs clean-architecture knowledge-base/projects/w-identity/documents` tại workspace root.
 
 Application sở hữu hai hợp đồng: `IdentityProviderPort` và `UserRepositoryPort`. `KeycloakIdentityAdapter` và `UserRepository` hiện thực các hợp đồng đó; use case nhận port qua constructor. `AppModule` là composition root, dùng `USER_PROFILE_REPOSITORY` với `useExisting: UserRepository` để truyền đúng instance repository do `DatabaseModule` quản lý. Domain, Application và unit test của chúng không import framework hoặc Infrastructure, kể cả `import type`; `test/architecture.spec.ts` kiểm tra ranh giới này.
 
@@ -12,7 +12,7 @@ Application sở hữu hai hợp đồng: `IdentityProviderPort` và `UserReposi
 
 1. Từ workspace root, chạy `docker compose up -d mongodb keycloak rabbitmq`.
 2. Import `fixtures/pm-realm.json` bằng Keycloak Admin Console (Create realm → Browse). Fixture chỉ dùng dev; import lần đầu, không ghi đè realm đang dùng. Realm `pm` có access token 5 phút, client PKCE `pm-web` và service account `identity-service`.
-   Client `pm-web` chỉ chấp nhận `http://localhost:3001/callback` (UI dev chạy cổng 3001; cổng 3000 là của gateway). Đổi cổng thì sửa `redirectUris`, `webOrigins` và `post.logout.redirect.uris` trong fixture, và `GATEWAY_CORS_ORIGINS` của gateway.
+   Client `pm-web` chỉ chấp nhận `http://localhost:3002/callback` (UI dev chạy cổng 3002; cổng 3000 là của gateway, 3001 là daemon của Orchestrator). Đổi cổng thì sửa `redirectUris`, `webOrigins` và `post.logout.redirect.uris` trong fixture, và `GATEWAY_CORS_ORIGINS` của gateway.
 3. Tạo tài khoản thử nghiệm trong Keycloak Admin Console.
 4. Trong Realm settings → Email, cấu hình SMTP rồi thử gửi email. Không lưu SMTP password vào Git.
 5. Copy `.env.example` thành `.env`, sửa các secret. Gateway dùng `KEYCLOAK_ISSUER=http://localhost:8081/realms/pm`, `KEYCLOAK_AUDIENCE=w-identity`.
@@ -62,7 +62,7 @@ npm exec nx -- run w-identity:test:profile
 npm exec nx -- run w-identity:test:e2e
 ```
 
-Coverage nằm ở `apps/w-identity/coverage`. Integration chạy tuần tự, dùng database/realm riêng và timeout rõ ràng; lỗi fixture hoặc cleanup làm Jest báo thất bại. `test:profile` cần MongoDB; `test:e2e` cần thêm Keycloak, RabbitMQ, gateway và registry đã build. Các target này tự build service trước khi chạy.
+Coverage nằm ở `apps/w-identity/coverage`. Integration chạy tuần tự, dùng database/realm riêng và timeout rõ ràng; lỗi fixture hoặc cleanup làm Jest báo thất bại. `test:profile` cần MongoDB; `test:e2e` cần thêm Keycloak, RabbitMQ, gateway, registry và `w-authorization` đã build (`dist/main.js`: e2e chạy worker phân quyền thật để gateway tra quyền). Các target này tự build service trước khi chạy.
 
 `npm exec nx run w-identity:build -- --skipSync`
 
@@ -114,3 +114,5 @@ E2E dùng queue RabbitMQ có UUID riêng. Đặt `IDENTITY_TEST_RABBITMQ_URI` đ
 - `OPERATION_UNCERTAIN`: lỗi kết nối có thể xảy ra sau khi Keycloak đã xử lý; đối soát trước khi retry. Service không tự động retry tạo tài khoản hoặc gửi email.
 - Gateway xác minh JWT độc lập. Khóa tài khoản không thu hồi ngay JWT đã phát hành ở gateway; TTL fixture là 5 phút. `/me` kiểm tra trạng thái tài khoản trực tiếp với Keycloak.
 - Các thao tác quản lý tài khoản tạm trả `FORBIDDEN` cho đến khi có cơ chế phân quyền mới. Hồ sơ cá nhân vẫn hoạt động.
+- **RBAC đã chuyển sang `w-authorization`.** w-identity chỉ quản lý tài khoản (Keycloak) và hồ sơ (MongoDB); không còn role/permission, `identity.me.permissions` hay `identity.authz.permissions`. `AuthorizationPolicy.management()` chỉ kiểm tra actor đã xác thực: gateway tự kiểm `x-required-permissions` theo dữ liệu từ w-authorization.
+- `npm run seed:admin` chỉ tạo tài khoản admin trong Keycloak (mật khẩu tạm) và in ra id; đặt id đó vào `BOOTSTRAP_ADMIN_USER_ID` của w-authorization để user có role admin.

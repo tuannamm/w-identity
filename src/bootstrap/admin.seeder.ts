@@ -1,12 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { IdentityProviderPort } from '../application/ports/identity-provider.port';
-import type { RoleRepositoryPort } from '../application/ports/role-repository.port';
-import type { UserRoleRepositoryPort } from '../application/ports/user-role-repository.port';
-import {
-  IDENTITY_PROVIDER,
-  ROLE_REPOSITORY,
-  USER_ROLE_REPOSITORY,
-} from './tokens';
+import type { UserRepositoryPort } from '../application/ports/user-repository.port';
+import { IDENTITY_PROVIDER, USER_REPOSITORY } from './tokens';
 
 export interface AdminSeedConfig {
   username: string;
@@ -43,26 +38,23 @@ export function readAdminSeedSettings(
 }
 
 /**
- * Ensures one bootstrap admin exists (run by `npm run seed:admin`). Idempotent:
- * - user missing in Keycloak → create, set temporary password, assign admin;
- * - user exists → never touch the password; assign admin only if the user has
- *   no role yet, so a deliberate demotion is not undone on the next boot.
+ * Ensures the bootstrap admin account exists in Keycloak (`npm run seed:admin`).
+ * Also ensures a local profile exists without replacing existing profile fields.
+ * Idempotent. Roles live in w-authorization, whose
+ * BOOTSTRAP_ADMIN_USER_ID must be set to the id this script prints.
+ * - user missing in Keycloak → create it and set a temporary password;
+ * - user exists → leave it (and its password) untouched.
  */
 @Injectable()
 export class AdminSeeder {
   constructor(
     @Inject(IDENTITY_PROVIDER) private readonly identity: IdentityProviderPort,
-    @Inject(ROLE_REPOSITORY) private readonly roles: RoleRepositoryPort,
-    @Inject(USER_ROLE_REPOSITORY)
-    private readonly userRoles: UserRoleRepositoryPort,
+    @Inject(USER_REPOSITORY) private readonly profiles: UserRepositoryPort,
   ) {}
 
   async seed(
     config: AdminSeedConfig,
   ): Promise<{ userId: string; created: boolean }> {
-    // The admin role comes from RbacSeeder, which must have run first.
-    if (!(await this.roles.findByName('admin')))
-      throw new Error('Admin role is missing; run RBAC seeding first');
     const existing = await this.identity.findByUsername(config.username);
     let userId: string;
     if (existing) userId = existing.userId;
@@ -81,8 +73,8 @@ export class AdminSeeder {
         );
       }
     }
-    if (!(await this.userRoles.findByUserId(userId)))
-      await this.userRoles.set(userId, 'admin');
+    if (!(await this.profiles.findByUserId(userId)))
+      await this.profiles.update(userId, {});
     return { userId, created: !existing };
   }
 }
