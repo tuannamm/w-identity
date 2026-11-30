@@ -7,6 +7,12 @@ export interface UserAccount {
   enabled: boolean;
   emailVerified: boolean;
 }
+/** Minimal public view of an account, safe to show to any authenticated user. */
+export interface DirectoryUser {
+  userId: string;
+  username: string;
+  displayName: string;
+}
 export interface CreateAccount {
   username: string;
   email: string;

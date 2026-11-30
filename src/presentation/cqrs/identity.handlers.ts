@@ -83,6 +83,18 @@ export class NestListUsersHandler extends QueryHandlers.ListUsersHandler {
   }
 }
 
+@QueryHandler(Queries.ListDirectoryQuery)
+export class NestListDirectoryHandler
+  extends QueryHandlers.ListDirectoryHandler
+{
+  constructor(
+    @Inject(IDENTITY_PROVIDER) identity: IdentityProviderPort,
+    auth: AuthorizationPolicy,
+  ) {
+    super(identity, auth);
+  }
+}
+
 @QueryHandler(Queries.GetUserQuery)
 export class NestGetUserHandler extends QueryHandlers.GetUserHandler {
   constructor(
@@ -112,6 +124,7 @@ export const IdentityCqrsHandlers = [
   NestSendPasswordResetEmailHandler,
   NestUpdateMyProfileHandler,
   NestListUsersHandler,
+  NestListDirectoryHandler,
   NestGetUserHandler,
   NestGetMeHandler,
 ];

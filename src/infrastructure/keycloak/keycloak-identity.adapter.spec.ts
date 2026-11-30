@@ -151,4 +151,40 @@ describe('Keycloak identity adapter boundary', () => {
       .catch((e: Error) => e);
     expect((error as Error).stack).not.toMatch(/secret-pass/);
   });
+
+  it('count reads /users/count with search + enabled', async () => {
+    let seen = '';
+    const identity = adapter(async (url) => {
+      seen = url;
+      return Response.json(7);
+    });
+    await expect(
+      identity.count({ search: '*ann*', enabled: true }),
+    ).resolves.toBe(7);
+    const params = new URL(seen).searchParams;
+    expect(new URL(seen).pathname).toMatch(/\/users\/count$/);
+    expect(params.get('search')).toBe('*ann*');
+    expect(params.get('enabled')).toBe('true');
+  });
+
+  it('count rejects a non-numeric upstream answer', async () => {
+    const identity = adapter(async () => Response.json({ count: 1 }));
+    await expect(identity.count({})).rejects.toMatchObject({
+      code: 'DEPENDENCY_UNAVAILABLE',
+    });
+  });
+
+  it('getMany skips unknown ids (404) and fails on other errors', async () => {
+    const identity = adapter(async (url) => {
+      if (url.endsWith('/users/gone')) return new Response('', { status: 404 });
+      if (url.endsWith('/users/boom')) return new Response('', { status: 500 });
+      const id = decodeURIComponent(url.split('/users/')[1]);
+      return Response.json({ id, username: `u-${id}`, enabled: true });
+    });
+    const users = await identity.getMany(['b', 'gone', 'a']);
+    expect(users.map((u) => u.userId)).toEqual(['b', 'a']);
+    await expect(identity.getMany(['a', 'boom'])).rejects.toMatchObject({
+      code: 'DEPENDENCY_UNAVAILABLE',
+    });
+  });
 });

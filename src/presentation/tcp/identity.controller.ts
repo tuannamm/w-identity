@@ -12,6 +12,7 @@ import { UpdateUserDto } from './dto/update-user.dto';
 import { UserIdParamDto } from './dto/user-id-param.dto';
 import { SetUserStatusDto } from './dto/set-user-status.dto';
 import { ListUsersQueryDto } from './dto/list-users-query.dto';
+import { ListDirectoryQueryDto } from './dto/list-directory-query.dto';
 import { IdentityErrorFilter } from './filters/identity-error.filter';
 @Controller()
 @UseFilters(IdentityErrorFilter)
@@ -51,6 +52,17 @@ export class IdentityController {
       this.queries.execute(
         new Queries.ListUsersQuery(
           { ...parseInput(ListUsersQueryDto, req.query) },
+          actorOf(req),
+        ),
+      ),
+    );
+  }
+  @MessagePattern('identity.directory.list')
+  directory(@Payload() req: GatewayRequest) {
+    return this.run(req, () =>
+      this.queries.execute(
+        new Queries.ListDirectoryQuery(
+          { ...parseInput(ListDirectoryQueryDto, req.query) },
           actorOf(req),
         ),
       ),

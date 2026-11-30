@@ -99,6 +99,42 @@ export class KeycloakIdentityAdapter implements IdentityProviderPort {
     const users = await this.json<Representation[]>(`/users?${query}`);
     return users.map((user) => this.map(user));
   }
+  async count(input: Pick<UserSearch, 'search' | 'enabled'>) {
+    const query = new URLSearchParams();
+    if (input.search !== undefined) query.set('search', input.search);
+    if (input.enabled !== undefined)
+      query.set('enabled', String(input.enabled));
+    const total = await this.json<unknown>(`/users/count?${query}`);
+    if (typeof total !== 'number' || !Number.isInteger(total) || total < 0)
+      throw new ApplicationError(
+        'DEPENDENCY_UNAVAILABLE',
+        'Invalid identity provider response',
+      );
+    return total;
+  }
+  async getMany(ids: readonly string[]) {
+    const found: (UserAccount | null)[] = [];
+    // Keycloak has no "users by ids" endpoint: fetch one by one, a few at a time.
+    for (let i = 0; i < ids.length; i += 10)
+      found.push(
+        ...(await Promise.all(
+          ids.slice(i, i + 10).map(async (id) => {
+            try {
+              return await this.get(id);
+            } catch (error) {
+              // An unknown id is not an error for a lookup: it is just not returned.
+              if (
+                error instanceof ApplicationError &&
+                error.code === 'USER_NOT_FOUND'
+              )
+                return null;
+              throw error;
+            }
+          }),
+        )),
+      );
+    return found.filter((user): user is UserAccount => user !== null);
+  }
   async update(id: string, input: AccountPatch) {
     const current = await this.json<Representation>(this.userPath(id));
     await this.command(this.userPath(id), 'PUT', {

@@ -34,6 +34,8 @@ beforeEach(() => {
         Parameters<IdentityProviderPort['list']>
       >()
       .mockResolvedValue([]),
+    count: jest.fn(),
+    getMany: jest.fn(),
     update: jest.fn(),
     setEnabled: jest.fn(),
     logout: jest.fn(),

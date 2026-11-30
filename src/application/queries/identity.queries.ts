@@ -15,6 +15,21 @@ export class GetUserQuery {
   ) {}
 }
 
+export interface DirectorySearch {
+  search?: string;
+  /** When present the lookup is by id: no paging, unknown ids are skipped. */
+  ids?: string[];
+  page: number;
+  limit: number;
+}
+
+export class ListDirectoryQuery {
+  constructor(
+    readonly input: DirectorySearch,
+    readonly actor: Actor,
+  ) {}
+}
+
 export class GetMeQuery {
   constructor(readonly actor: Actor) {}
 }

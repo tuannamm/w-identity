@@ -10,6 +10,10 @@ export interface IdentityProviderPort {
   findByUsername(username: string): Promise<UserAccount | null>;
   get(userId: string): Promise<UserAccount>;
   list(input: UserSearch): Promise<UserAccount[]>;
+  /** Number of accounts matching the same filters as `list` (no paging). */
+  count(input: Pick<UserSearch, 'search' | 'enabled'>): Promise<number>;
+  /** Accounts that exist among `ids`; unknown ids are skipped, order follows `ids`. */
+  getMany(ids: readonly string[]): Promise<UserAccount[]>;
   update(userId: string, input: AccountPatch): Promise<void>;
   setEnabled(userId: string, enabled: boolean): Promise<void>;
   logout(userId: string): Promise<void>;
