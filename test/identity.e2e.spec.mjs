@@ -311,14 +311,8 @@ test('gateway, identity service and real dependencies', async () => {
       Buffer.from(userToken.split('.')[1], 'base64url').toString(),
     );
     const rmqMe = await rabbit.send(realm, 'identity.me.get', {
-      params: {},
-      query: {},
-      user: { ...claims, roles: ['user'] },
-      meta: {
-        requestId: randomUUID(),
-        operationId: 'identity.me.get',
-        project: 'identity',
-      },
+      user: { sub: claims.sub, iss: claims.iss },
+      requestId: randomUUID(),
     });
     assert.equal(
       rmqMe.userId,
@@ -327,11 +321,17 @@ test('gateway, identity service and real dependencies', async () => {
     );
     await assert.rejects(
       rabbit.send(realm, 'identity.me.get', {
-        params: {},
-        query: {},
-        meta: { requestId: randomUUID() },
+        requestId: randomUUID(),
       }),
       (error) => error.code === 'UNAUTHENTICATED',
+    );
+    await assert.rejects(
+      rabbit.send(realm, 'identity.me.get', {
+        user: { sub: claims.sub, iss: claims.iss },
+        requestId: randomUUID(),
+        unexpected: true,
+      }),
+      (error) => error.code === 'VALIDATION_ERROR',
     );
     assert.equal(me.userId, id);
     assert.equal(me.profile, null, 'Queries do not create profiles');

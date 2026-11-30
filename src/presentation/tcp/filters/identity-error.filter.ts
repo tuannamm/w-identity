@@ -1,14 +1,12 @@
-import {
-  Catch,
-  type ArgumentsHost,
-  type ExceptionFilter,
-  Logger,
-} from '@nestjs/common';
-import { throwError } from 'rxjs';
 import { DatabaseError } from '@lib-infrastructure/database';
+import type { GatewayRpcError } from '@lib-infrastructure/gateway-rpc';
+import {
+  createGatewayErrorFilter,
+  statusFromTable,
+} from '@lib-infrastructure/gateway-rpc/worker';
 import { ApplicationError } from '../../../application/errors/application-error';
 import { DomainError } from '../../../domain/errors/domain-error';
-import type { GatewayRpcError } from '../contracts/gateway.contracts';
+
 const STATUS: Record<ApplicationError['code'], number> = {
   UNAUTHENTICATED: 401,
   FORBIDDEN: 403,
@@ -21,7 +19,10 @@ const STATUS: Record<ApplicationError['code'], number> = {
   ACCOUNT_DISABLED_SESSION_FAILED: 502,
   ACCOUNT_CREATED_PASSWORD_FAILED: 502,
 };
-export function rpcError(error: unknown): GatewayRpcError {
+
+const statusOf = statusFromTable(STATUS);
+
+export function mapIdentityError(error: unknown): GatewayRpcError | undefined {
   if (error instanceof DomainError) {
     return error.code === 'ACCOUNT_DISABLED'
       ? { statusCode: 403, code: 'FORBIDDEN', message: error.message }
@@ -30,34 +31,18 @@ export function rpcError(error: unknown): GatewayRpcError {
   if (error instanceof DatabaseError) {
     return { statusCode: 503, code: error.code, message: error.message };
   }
-  return error instanceof ApplicationError
-    ? {
-        statusCode: STATUS[error.code],
-        code: error.code,
-        message: error.message,
-        ...(error.details ? { details: error.details } : {}),
-      }
-    : {
-        statusCode: 500,
-        code: 'INTERNAL_ERROR',
-        message: 'Internal identity service error',
-      };
-}
-@Catch()
-export class IdentityErrorFilter implements ExceptionFilter {
-  private readonly logger = new Logger('Identity');
-  catch(error: unknown, host: ArgumentsHost) {
-    const request = host.switchToRpc().getData();
-    const payload = rpcError(error);
-    this.logger.warn(
-      JSON.stringify({
-        requestId: request?.meta?.requestId,
-        actor: request?.user?.sub,
-        operation: request?.meta?.operationId,
-        target: request?.params?.id,
-        result: payload.code,
-      }),
-    );
-    return throwError(() => payload);
+  if (error instanceof ApplicationError) {
+    return {
+      statusCode: statusOf(error.code),
+      code: error.code,
+      message: error.message,
+      ...(error.details ? { details: error.details } : {}),
+    };
   }
+  return undefined;
 }
+
+export const IdentityErrorFilter = createGatewayErrorFilter({
+  service: 'identity service',
+  map: mapIdentityError,
+});

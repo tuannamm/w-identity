@@ -1,6 +1,7 @@
 import { IsString, MaxLength } from 'class-validator';
-import { IsNonBlank } from './validators';
-export class UserIdParamDto {
+import { IsNonBlank } from '@lib-infrastructure/gateway-rpc/worker';
+
+export class GetUserInput {
   @IsString()
   @IsNonBlank()
   @MaxLength(128)

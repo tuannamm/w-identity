@@ -22,7 +22,7 @@ import { UserRepository } from './infrastructure/persistence/mongoose/user/user.
 import { KeycloakIdentityAdapter } from './infrastructure/keycloak/keycloak-identity.adapter';
 import { AuthorizationPolicy } from './application/security/authorization.policy';
 import { IdentityCqrsHandlers } from './presentation/cqrs/identity.handlers';
-import { IdentityController } from './presentation/tcp/identity.controller';
+import { IdentityTcpModule } from './presentation/tcp/identity-tcp.module';
 const rabbitMQ = RabbitMQModule.forRootAsync({
   imports: [ConfigModule],
   inject: [ConfigService],
@@ -43,6 +43,7 @@ const rabbitMQ = RabbitMQModule.forRootAsync({
     KeycloakModule,
     rabbitMQ,
     ServiceDiscoveryModule.forRoot(),
+    IdentityTcpModule,
     HealthModule.forRootAsync({
       imports: [DatabaseModule, rabbitMQ],
       inject: [getDatabaseConnectionToken(), RabbitMQService],
@@ -61,7 +62,6 @@ const rabbitMQ = RabbitMQModule.forRootAsync({
       }),
     }),
   ],
-  controllers: [IdentityController],
   providers: [
     {
       provide: DEFAULT_USER_PASSWORD,

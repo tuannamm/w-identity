@@ -1,139 +1,210 @@
 import { Controller, Logger, UseFilters } from '@nestjs/common';
-import { MessagePattern, Payload } from '@nestjs/microservices';
-import type { GatewayRequest } from './contracts/gateway.contracts';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
+import { MessagePattern } from '@nestjs/microservices';
+import type { GatewayActor } from '@lib-infrastructure/gateway-rpc';
+import {
+  CurrentActor,
+  GatewayInput,
+  NoInput,
+  RequestId,
+} from '@lib-infrastructure/gateway-rpc/worker';
 import * as Commands from '../../application/commands/identity.commands';
 import * as Queries from '../../application/queries/identity.queries';
-import { actorOf } from './dto/actor.mapper';
-import { parseInput } from './dto/parse-input';
-import { UpdateMyProfileDto } from './dto/update-my-profile.dto';
-import { CreateUserDto } from './dto/create-user.dto';
-import { UpdateUserDto } from './dto/update-user.dto';
-import { UserIdParamDto } from './dto/user-id-param.dto';
-import { SetUserStatusDto } from './dto/set-user-status.dto';
-import { ListUsersQueryDto } from './dto/list-users-query.dto';
-import { ListDirectoryQueryDto } from './dto/list-directory-query.dto';
+import type { Actor } from '../../application/security/actor';
+import { CreateUserInput } from './dto/create-user.input';
+import { GetUserInput } from './dto/get-user.input';
+import { ListDirectoryInput } from './dto/list-directory.input';
+import { ListUsersInput } from './dto/list-users.input';
+import { SendPasswordResetInput } from './dto/send-password-reset.input';
+import { SetUserStatusInput } from './dto/set-user-status.input';
+import { UpdateMyProfileInput } from './dto/update-my-profile.input';
+import { UpdateUserInput } from './dto/update-user.input';
 import { IdentityErrorFilter } from './filters/identity-error.filter';
+
+const toActor = (actor: GatewayActor): Actor => ({
+  userId: actor.userId,
+  issuer: actor.issuer,
+});
+
 @Controller()
 @UseFilters(IdentityErrorFilter)
 export class IdentityController {
   private readonly logger = new Logger('Identity');
+
   constructor(
     private readonly commands: CommandBus,
     private readonly queries: QueryBus,
   ) {}
 
-  private async run(req: GatewayRequest, action: () => Promise<unknown>) {
+  private async run(
+    operation: string,
+    actor: GatewayActor,
+    requestId: string | undefined,
+    target: string,
+    action: () => Promise<unknown>,
+  ) {
     const result = await action();
     this.logger.log(
       JSON.stringify({
-        requestId: req.meta?.requestId,
-        actor: req.user?.sub,
-        operation: req.meta?.operationId,
-        target: req.params?.id ?? req.user?.sub,
+        requestId,
+        actor: actor.userId,
+        operation,
+        target,
         result: 'success',
       }),
     );
     return result;
   }
+
   @MessagePattern('identity.users.create')
-  create(@Payload() req: GatewayRequest) {
-    return this.run(req, () => {
-      const actor = actorOf(req);
-      const input = { ...parseInput(CreateUserDto, req.body) };
-      return this.commands.execute(
-        new Commands.CreateUserCommand(input, actor),
-      );
-    });
+  create(
+    @GatewayInput(CreateUserInput) input: CreateUserInput,
+    @CurrentActor() actor: GatewayActor,
+    @RequestId() requestId?: string,
+  ) {
+    return this.run(
+      'identity.users.create',
+      actor,
+      requestId,
+      actor.userId,
+      () =>
+        this.commands.execute(
+          new Commands.CreateUserCommand({ ...input }, toActor(actor)),
+        ),
+    );
   }
+
   @MessagePattern('identity.users.list')
-  list(@Payload() req: GatewayRequest) {
-    return this.run(req, () =>
-      this.queries.execute(
-        new Queries.ListUsersQuery(
-          { ...parseInput(ListUsersQueryDto, req.query) },
-          actorOf(req),
+  list(
+    @GatewayInput(ListUsersInput) input: ListUsersInput,
+    @CurrentActor() actor: GatewayActor,
+    @RequestId() requestId?: string,
+  ) {
+    return this.run(
+      'identity.users.list',
+      actor,
+      requestId,
+      actor.userId,
+      () =>
+        this.queries.execute(
+          new Queries.ListUsersQuery({ ...input }, toActor(actor)),
         ),
-      ),
     );
   }
+
   @MessagePattern('identity.directory.list')
-  directory(@Payload() req: GatewayRequest) {
-    return this.run(req, () =>
-      this.queries.execute(
-        new Queries.ListDirectoryQuery(
-          { ...parseInput(ListDirectoryQueryDto, req.query) },
-          actorOf(req),
+  directory(
+    @GatewayInput(ListDirectoryInput) input: ListDirectoryInput,
+    @CurrentActor() actor: GatewayActor,
+    @RequestId() requestId?: string,
+  ) {
+    return this.run(
+      'identity.directory.list',
+      actor,
+      requestId,
+      actor.userId,
+      () =>
+        this.queries.execute(
+          new Queries.ListDirectoryQuery({ ...input }, toActor(actor)),
         ),
-      ),
     );
   }
+
   @MessagePattern('identity.users.get')
-  get(@Payload() req: GatewayRequest) {
-    return this.run(req, () =>
+  get(
+    @GatewayInput(GetUserInput) input: GetUserInput,
+    @CurrentActor() actor: GatewayActor,
+    @RequestId() requestId?: string,
+  ) {
+    return this.run('identity.users.get', actor, requestId, input.id, () =>
       this.queries.execute(
-        new Queries.GetUserQuery(
-          { userId: parseInput(UserIdParamDto, req.params).id },
-          actorOf(req),
-        ),
+        new Queries.GetUserQuery({ userId: input.id }, toActor(actor)),
       ),
     );
   }
+
   @MessagePattern('identity.users.update')
-  update(@Payload() req: GatewayRequest) {
-    return this.run(req, () =>
+  update(
+    @GatewayInput(UpdateUserInput) input: UpdateUserInput,
+    @CurrentActor() actor: GatewayActor,
+    @RequestId() requestId?: string,
+  ) {
+    const { id, ...patch } = input;
+    return this.run('identity.users.update', actor, requestId, id, () =>
       this.commands.execute(
-        new Commands.UpdateUserCommand(
-          {
-            userId: parseInput(UserIdParamDto, req.params).id,
-            patch: { ...parseInput(UpdateUserDto, req.body) },
-          },
-          actorOf(req),
-        ),
+        new Commands.UpdateUserCommand({ userId: id, patch }, toActor(actor)),
       ),
     );
   }
+
   @MessagePattern('identity.users.setStatus')
-  status(@Payload() req: GatewayRequest) {
-    return this.run(req, () => {
-      const input = parseInput(SetUserStatusDto, req.body);
-      return this.commands.execute(
-        new Commands.SetUserStatusCommand(
-          {
-            userId: parseInput(UserIdParamDto, req.params).id,
-            enabled: input.enabled,
-          },
-          actorOf(req),
+  status(
+    @GatewayInput(SetUserStatusInput) input: SetUserStatusInput,
+    @CurrentActor() actor: GatewayActor,
+    @RequestId() requestId?: string,
+  ) {
+    return this.run(
+      'identity.users.setStatus',
+      actor,
+      requestId,
+      input.id,
+      () =>
+        this.commands.execute(
+          new Commands.SetUserStatusCommand(
+            { userId: input.id, enabled: input.enabled },
+            toActor(actor),
+          ),
         ),
-      );
-    });
+    );
   }
+
   @MessagePattern('identity.users.sendPasswordReset')
-  reset(@Payload() req: GatewayRequest) {
-    return this.run(req, () =>
-      this.commands.execute(
-        new Commands.SendPasswordResetEmailCommand(
-          { userId: parseInput(UserIdParamDto, req.params).id },
-          actorOf(req),
+  reset(
+    @GatewayInput(SendPasswordResetInput) input: SendPasswordResetInput,
+    @CurrentActor() actor: GatewayActor,
+    @RequestId() requestId?: string,
+  ) {
+    return this.run(
+      'identity.users.sendPasswordReset',
+      actor,
+      requestId,
+      input.id,
+      () =>
+        this.commands.execute(
+          new Commands.SendPasswordResetEmailCommand(
+            { userId: input.id },
+            toActor(actor),
+          ),
         ),
-      ),
     );
   }
+
   @MessagePattern('identity.me.get')
-  me(@Payload() req: GatewayRequest) {
-    return this.run(req, () =>
-      this.queries.execute(new Queries.GetMeQuery(actorOf(req))),
+  @NoInput()
+  me(
+    @CurrentActor() actor: GatewayActor,
+    @RequestId() requestId?: string,
+  ) {
+    return this.run('identity.me.get', actor, requestId, actor.userId, () =>
+      this.queries.execute(new Queries.GetMeQuery(toActor(actor))),
     );
   }
+
   @MessagePattern('identity.me.updateProfile')
-  profile(@Payload() req: GatewayRequest) {
-    return this.run(req, () =>
-      this.commands.execute(
-        new Commands.UpdateMyProfileCommand(
-          { ...parseInput(UpdateMyProfileDto, req.body) },
-          actorOf(req),
+  profile(
+    @GatewayInput(UpdateMyProfileInput) input: UpdateMyProfileInput,
+    @CurrentActor() actor: GatewayActor,
+    @RequestId() requestId?: string,
+  ) {
+    return this.run(
+      'identity.me.updateProfile',
+      actor,
+      requestId,
+      actor.userId,
+      () =>
+        this.commands.execute(
+          new Commands.UpdateMyProfileCommand({ ...input }, toActor(actor)),
         ),
-      ),
     );
   }
 }

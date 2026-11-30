@@ -19,12 +19,13 @@ const {
   AuthorizationPolicy,
 } = require('../dist/application/security/authorization.policy.js');
 const {
-  IdentityController,
-} = require('../dist/presentation/tcp/identity.controller.js');
+  IdentityTcpModule,
+} = require('../dist/presentation/tcp/identity-tcp.module.js');
 const {
   IdentityCqrsHandlers,
 } = require('../dist/presentation/cqrs/identity.handlers.js');
 const {
+  DEFAULT_USER_PASSWORD,
   IDENTITY_PROVIDER,
   USER_REPOSITORY,
 } = require('../dist/bootstrap/tokens.js');
@@ -50,9 +51,10 @@ test('profile policy over TCP and MongoDB', async () => {
         dbName,
       }),
       DatabaseModule.forFeature([UserRepository]),
+      IdentityTcpModule,
     ],
-    controllers: [IdentityController],
     providers: [
+      { provide: DEFAULT_USER_PASSWORD, useValue: 'test-default-password' },
       { provide: IDENTITY_PROVIDER, useValue: identity },
       { provide: USER_REPOSITORY, useExisting: UserRepository },
       {
@@ -81,13 +83,13 @@ test('profile policy over TCP and MongoDB', async () => {
     transport: Transport.TCP,
     options: { host: '127.0.0.1', port },
   });
-  const send = (pattern, body, actor = 'alice') =>
+  const send = (pattern, payload = {}, actor = 'alice') =>
     firstValueFrom(
       client
         .send(pattern, {
-          body,
+          ...payload,
           user: { sub: actor, iss: issuer },
-          meta: { requestId: randomUUID() },
+          requestId: randomUUID(),
         })
         .pipe(timeout(5000)),
     );
@@ -123,9 +125,13 @@ test('profile policy over TCP and MongoDB', async () => {
       );
     }
 
-    const missing = await send('identity.me.get', {});
+    const missing = await send('identity.me.get');
     assert.equal(missing.profile, null);
     assert.equal(await repository.count(), 0);
+    await assert.rejects(
+      send('identity.me.get', { extra: true }),
+      (error) => error.code === 'VALIDATION_ERROR' && error.statusCode === 400,
+    );
     const queried = await app
       .get(QueryBus)
       .execute(new Queries.GetMeQuery({ userId: 'alice', issuer }));
@@ -135,7 +141,7 @@ test('profile policy over TCP and MongoDB', async () => {
       locale: 'vi',
       timezone: 'Asia/Ho_Chi_Minh',
     });
-    const me = await send('identity.me.get', {});
+    const me = await send('identity.me.get');
     assert.equal(me.profile.locale, 'vi');
     await app
       .get(CommandBus)
@@ -149,11 +155,20 @@ test('profile policy over TCP and MongoDB', async () => {
       (await repository.findByUserId('alice')).phoneNumber,
       '+84901234567',
     );
+    await send('identity.me.updateProfile', {
+      locale: 'vi',
+      phoneNumber: undefined,
+    });
+    assert.equal(
+      (await repository.findByUserId('alice')).phoneNumber,
+      '+84901234567',
+    );
     assert.equal(me.profile.userId, 'alice');
     assert.equal('_id' in me.profile, false);
     for (const input of [
       { timezone: 'Not/AZone' },
       { locale: 'not_a_locale' },
+      { locale: null },
       { avatarUrl: 'javascript:alert(1)' },
       { userId: 'victim' },
       {},
@@ -167,12 +182,14 @@ test('profile policy over TCP and MongoDB', async () => {
     assert.equal((await repository.findByUserId('alice')).locale, 'vi');
     assert.equal(await repository.count(), 1);
     enabled = false;
-    for (const pattern of ['identity.me.get', 'identity.me.updateProfile']) {
-      await assert.rejects(
-        send(pattern, { locale: 'en' }, 'disabled'),
-        (error) => error.code === 'FORBIDDEN' && error.statusCode === 403,
-      );
-    }
+    await assert.rejects(
+      send('identity.me.get', {}, 'disabled'),
+      (error) => error.code === 'FORBIDDEN' && error.statusCode === 403,
+    );
+    await assert.rejects(
+      send('identity.me.updateProfile', { locale: 'en' }, 'disabled'),
+      (error) => error.code === 'FORBIDDEN' && error.statusCode === 403,
+    );
     assert.equal(await repository.count({ keycloakUserId: 'disabled' }), 0);
     assert.equal((await repository.findByUserId('alice')).locale, 'vi');
     console.log(
