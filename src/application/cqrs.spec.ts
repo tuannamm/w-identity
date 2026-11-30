@@ -36,6 +36,8 @@ beforeEach(() => {
       .mockResolvedValue([]),
     count: jest.fn(),
     getMany: jest.fn(),
+    listDirectory: jest.fn(),
+    getManyDirectory: jest.fn(),
     update: jest.fn(),
     setEnabled: jest.fn(),
     logout: jest.fn(),

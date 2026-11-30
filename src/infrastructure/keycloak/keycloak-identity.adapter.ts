@@ -16,7 +16,16 @@ interface Representation {
   lastName?: string;
   enabled: boolean;
   emailVerified?: boolean;
+  serviceAccountClientId?: string;
 }
+function isHuman(user: Representation) {
+  return (
+    user.enabled &&
+    user.serviceAccountClientId == null &&
+    !user.username.toLowerCase().startsWith('service-account-')
+  );
+}
+
 export class KeycloakIdentityAdapter implements IdentityProviderPort {
   constructor(private readonly http: KeycloakHttpClient) {}
   private async request(path: string, method = 'GET', body?: unknown) {
@@ -134,6 +143,61 @@ export class KeycloakIdentityAdapter implements IdentityProviderPort {
         )),
       );
     return found.filter((user): user is UserAccount => user !== null);
+  }
+  async listDirectory(input: UserSearch) {
+    // Keycloak has no server-side service-account filter, so scan all matching
+    // users in batches of 100: O(N) per request, acceptable at the current scale.
+    // For larger directories, consider caching or synchronizing a directory view.
+    const batchSize = 100;
+    const items: UserAccount[] = [];
+    let total = 0;
+    let offset = 0;
+    for (;;) {
+      const query = new URLSearchParams({
+        first: String(offset),
+        max: String(batchSize),
+        briefRepresentation: 'false',
+        enabled: 'true',
+      });
+      if (input.search !== undefined) query.set('search', input.search);
+      const users = await this.json<Representation[]>(`/users?${query}`);
+      for (const user of users) {
+        if (!isHuman(user)) continue;
+        if (total >= input.offset && total < input.offset + input.limit)
+          items.push(this.map(user));
+        total++;
+      }
+      offset += users.length;
+      if (users.length < batchSize) break;
+    }
+    return { items, total };
+  }
+  async getManyDirectory(ids: readonly string[]) {
+    const found: UserAccount[] = [];
+    for (let i = 0; i < ids.length; i += 10) {
+      const users = await Promise.all(
+        ids.slice(i, i + 10).map(async (id) => {
+          try {
+            return await this.json<Representation>(this.userPath(id));
+          } catch (error) {
+            if (
+              error instanceof ApplicationError &&
+              error.code === 'USER_NOT_FOUND'
+            )
+              return null;
+            throw error;
+          }
+        }),
+      );
+      found.push(
+        ...users
+          .filter(
+            (user): user is Representation => user !== null && isHuman(user),
+          )
+          .map((user) => this.map(user)),
+      );
+    }
+    return found;
   }
   async update(id: string, input: AccountPatch) {
     const current = await this.json<Representation>(this.userPath(id));

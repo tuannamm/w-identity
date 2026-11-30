@@ -47,7 +47,7 @@ export class ListDirectoryHandler {
     const { input, actor } = request;
     this.auth.authenticated(actor);
     if (input.ids?.length) {
-      const accounts = await this.identity.getMany(input.ids);
+      const accounts = await this.identity.getManyDirectory(input.ids);
       const items = accounts
         .filter((account) => account.enabled)
         .map(toDirectoryUser);
@@ -62,14 +62,11 @@ export class ListDirectoryHandler {
       search: toContainsSearch(input.search),
       enabled: true,
     };
-    const [accounts, total] = await Promise.all([
-      this.identity.list({
-        ...filter,
-        offset: (input.page - 1) * input.limit,
-        limit: input.limit,
-      }),
-      this.identity.count(filter),
-    ]);
+    const { items: accounts, total } = await this.identity.listDirectory({
+      ...filter,
+      offset: (input.page - 1) * input.limit,
+      limit: input.limit,
+    });
     return {
       // Keycloak already filtered on enabled; the second filter is a cheap guard.
       items: accounts.filter((account) => account.enabled).map(toDirectoryUser),

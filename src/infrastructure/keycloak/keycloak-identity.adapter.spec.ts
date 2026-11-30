@@ -174,6 +174,78 @@ describe('Keycloak identity adapter boundary', () => {
     });
   });
 
+  it('filters service accounts before paging and counting across Keycloak batches', async () => {
+    const users = Array.from({ length: 205 }, (_, i) => ({
+      id: String(i),
+      username: `user-${i}`,
+      enabled: true,
+    }));
+    users[0].username = 'service-account-client';
+    users[100] = {
+      ...users[100],
+      serviceAccountClientId: 'client',
+    } as (typeof users)[number];
+    const urls: URL[] = [];
+    const identity = adapter(async (url) => {
+      const parsed = new URL(url);
+      urls.push(parsed);
+      const first = Number(parsed.searchParams.get('first'));
+      return Response.json(
+        users.slice(first, first + Number(parsed.searchParams.get('max'))),
+      );
+    });
+    const result = await identity.listDirectory({
+      search: '*user*',
+      enabled: true,
+      offset: 98,
+      limit: 4,
+    });
+    expect(result.items.map((u) => u.userId)).toEqual([
+      '99',
+      '101',
+      '102',
+      '103',
+    ]);
+    expect(result.total).toBe(203);
+    expect(urls.map((u) => u.searchParams.get('first'))).toEqual([
+      '0',
+      '100',
+      '200',
+    ]);
+    expect(
+      urls.every(
+        (u) =>
+          u.searchParams.get('search') === '*user*' &&
+          u.searchParams.get('enabled') === 'true' &&
+          u.searchParams.get('briefRepresentation') === 'false',
+      ),
+    ).toBe(true);
+  });
+
+  it('excludes service accounts by client id or username from id lookups', async () => {
+    const identity = adapter(async (url) => {
+      const id = url.split('/').pop();
+      if (id === 'missing') return new Response('', { status: 404 });
+      return Response.json({
+        id,
+        username: id === 'prefix' ? 'service-account-client' : id,
+        enabled: id !== 'disabled',
+        ...(id === 'client' ? { serviceAccountClientId: 'client' } : {}),
+      });
+    });
+    expect(
+      (
+        await identity.getManyDirectory([
+          'human',
+          'client',
+          'prefix',
+          'disabled',
+          'missing',
+        ])
+      ).map((u) => u.userId),
+    ).toEqual(['human']);
+  });
+
   it('getMany skips unknown ids (404) and fails on other errors', async () => {
     const identity = adapter(async (url) => {
       if (url.endsWith('/users/gone')) return new Response('', { status: 404 });

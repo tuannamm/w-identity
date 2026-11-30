@@ -14,6 +14,11 @@ export interface IdentityProviderPort {
   count(input: Pick<UserSearch, 'search' | 'enabled'>): Promise<number>;
   /** Accounts that exist among `ids`; unknown ids are skipped, order follows `ids`. */
   getMany(ids: readonly string[]): Promise<UserAccount[]>;
+  /** Enabled human accounts with paging applied after filtering. */
+  listDirectory(
+    input: UserSearch,
+  ): Promise<{ items: UserAccount[]; total: number }>;
+  getManyDirectory(ids: readonly string[]): Promise<UserAccount[]>;
   update(userId: string, input: AccountPatch): Promise<void>;
   setEnabled(userId: string, enabled: boolean): Promise<void>;
   logout(userId: string): Promise<void>;
