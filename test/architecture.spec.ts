@@ -3,12 +3,17 @@ import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
 import { MODULE_METADATA } from '@nestjs/common/constants';
-import { PATTERN_METADATA } from '@nestjs/microservices/constants';
+import {
+  PATTERN_HANDLER_METADATA,
+  PATTERN_METADATA,
+} from '@nestjs/microservices/constants';
+import { PatternHandler } from '@nestjs/microservices/enums/pattern-handler.enum';
 import { MetadataScanner } from '@nestjs/core';
 import { RESERVED_KEYS } from '@lib-infrastructure/gateway-rpc';
 import {
-  findHandlersMissingInput,
+  findGatewayRpcIssues,
   parseGatewayInput,
+  readPayloadParams,
 } from '@lib-infrastructure/gateway-rpc/worker';
 import { getMetadataStorage } from 'class-validator';
 import { AppModule } from '../src/app.module';
@@ -172,34 +177,71 @@ describe('gateway-rpc presentation boundary and handler coverage', () => {
     ).toEqual([]);
   });
 
-  it('covers every IdentityController MessagePattern handler with GatewayInput or NoInput', () => {
-    expect(findHandlersMissingInput([IdentityController])).toEqual([]);
+  it('validates every IdentityController MessagePattern handler against explicit per-pattern @Payload and no-input inventory', () => {
+    expect(findGatewayRpcIssues([IdentityController])).toEqual([]);
+
+    const expectedInputs: Record<string, new () => object> = {
+      'identity.users.create': CreateUserInput,
+      'identity.users.list': ListUsersInput,
+      'identity.directory.list': ListDirectoryInput,
+      'identity.users.get': GetUserInput,
+      'identity.users.update': UpdateUserInput,
+      'identity.users.setStatus': SetUserStatusInput,
+      'identity.users.sendPasswordReset': SendPasswordResetInput,
+      'identity.me.updateProfile': UpdateMyProfileInput,
+    };
+    const expectedNoInputs = ['identity.me.get'] as const;
 
     const scanner = new MetadataScanner();
-    const patterns = scanner
-      .getAllMethodNames(IdentityController.prototype)
-      .flatMap((name) => {
-        const handler = (
-          IdentityController.prototype as unknown as Record<string, object>
-        )[name];
-        const meta = Reflect.getMetadata(PATTERN_METADATA, handler) as
-          | string[]
-          | undefined;
-        return meta ?? [];
-      })
-      .sort();
+    const discovered = new Map<
+      string,
+      ReturnType<typeof readPayloadParams>
+    >();
+    for (const name of scanner.getAllMethodNames(
+      IdentityController.prototype,
+    )) {
+      const handler = (
+        IdentityController.prototype as unknown as Record<string, object>
+      )[name];
+      if (
+        Reflect.getMetadata(PATTERN_HANDLER_METADATA, handler) !==
+        PatternHandler.MESSAGE
+      )
+        continue;
+      const meta = (Reflect.getMetadata(PATTERN_METADATA, handler) ??
+        []) as string[];
+      const payloadParams = readPayloadParams(
+        IdentityController.prototype,
+        name,
+      );
+      for (const pattern of meta) {
+        expect(discovered.has(pattern)).toBe(false);
+        discovered.set(pattern, payloadParams);
+      }
+    }
 
-    expect(patterns).toEqual([
-      'identity.directory.list',
-      'identity.me.get',
-      'identity.me.updateProfile',
-      'identity.users.create',
-      'identity.users.get',
-      'identity.users.list',
-      'identity.users.sendPasswordReset',
-      'identity.users.setStatus',
-      'identity.users.update',
-    ]);
+    expect([...discovered.keys()].sort()).toEqual(
+      [...Object.keys(expectedInputs), ...expectedNoInputs].sort(),
+    );
+
+    for (const [pattern, expectedDto] of Object.entries(expectedInputs)) {
+      const params = discovered.get(pattern) ?? [];
+      expect({ pattern, count: params.length }).toEqual({ pattern, count: 1 });
+      expect({
+        pattern,
+        data: params[0].data,
+        metatype: params[0].metatype,
+      }).toEqual({
+        pattern,
+        data: undefined,
+        metatype: expectedDto,
+      });
+    }
+
+    for (const pattern of expectedNoInputs) {
+      const params = discovered.get(pattern) ?? [];
+      expect({ pattern, count: params.length }).toEqual({ pattern, count: 0 });
+    }
   });
 
   it('places all TCP input DTOs in presentation/tcp/dto as *Input with no reserved keys', () => {

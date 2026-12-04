@@ -4,16 +4,14 @@ import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import {
   ClientProxyFactory,
   MessagePattern,
+  Payload,
   Transport,
   type ClientProxy,
 } from '@nestjs/microservices';
 import { IsString } from 'class-validator';
 import { firstValueFrom } from 'rxjs';
 import { DatabaseError } from '@lib-infrastructure/database';
-import {
-  GatewayInput,
-  GatewayRpcModule,
-} from '@lib-infrastructure/gateway-rpc/worker';
+import { GatewayRpcModule } from '@lib-infrastructure/gateway-rpc/worker';
 import * as Commands from '../../application/commands/identity.commands';
 import { ApplicationError } from '../../application/errors/application-error';
 import * as Queries from '../../application/queries/identity.queries';
@@ -175,7 +173,7 @@ describe('IdentityController TCP contract', () => {
     });
   });
 
-  it('rejects extra fields on @NoInput identity.me.get', async () => {
+  it('rejects extra fields on no-input identity.me.get', async () => {
     jest.spyOn(console, 'warn').mockImplementation(() => {});
     await expect(
       send('identity.me.get', { ...auth, extra: true }),
@@ -266,32 +264,29 @@ describe('IdentityController TCP contract', () => {
 });
 
 describe('GatewayRpcModule boot guard', () => {
-  it('fails startup when a MessagePattern handler lacks GatewayInput or NoInput', async () => {
+  it('fails startup when a MessagePattern handler uses a non-class @Payload metatype', async () => {
     @Controller()
-    class MissingInputController {
-      @MessagePattern('identity.missing.input')
-      missing() {
-        return 'bad';
+    class InvalidPayloadController {
+      @MessagePattern('identity.invalid.payload')
+      invalid(@Payload() input: Record<string, unknown>) {
+        return input;
       }
     }
 
     @Module({
       imports: [GatewayRpcModule.forRoot()],
-      controllers: [MissingInputController],
+      controllers: [InvalidPayloadController],
     })
     class BadAppModule {}
 
-    const badApp = await NestFactory.createMicroservice(BadAppModule, {
-      transport: Transport.TCP,
-      options: { host: '127.0.0.1', port: 0 },
-      logger: false,
-      abortOnError: false,
-    });
-    try {
-      await expect(badApp.init()).rejects.toThrow(/identity\.missing\.input/);
-    } finally {
-      await badApp.close();
-    }
+    await expect(
+      NestFactory.createMicroservice(BadAppModule, {
+        transport: Transport.TCP,
+        options: { host: '127.0.0.1', port: 0 },
+        logger: false,
+        abortOnError: false,
+      }),
+    ).rejects.toThrow(/identity\.invalid\.payload/);
   });
 
   it('fails startup when a DTO declares a reserved gateway key', async () => {
@@ -303,7 +298,7 @@ describe('GatewayRpcModule boot guard', () => {
     @Controller()
     class ReservedDtoController {
       @MessagePattern('identity.reserved.dto')
-      bad(@GatewayInput(ReservedKeyInput) input: ReservedKeyInput) {
+      bad(@Payload() input: ReservedKeyInput) {
         return input;
       }
     }
@@ -314,16 +309,13 @@ describe('GatewayRpcModule boot guard', () => {
     })
     class BadDtoAppModule {}
 
-    const badApp = await NestFactory.createMicroservice(BadDtoAppModule, {
-      transport: Transport.TCP,
-      options: { host: '127.0.0.1', port: 0 },
-      logger: false,
-      abortOnError: false,
-    });
-    try {
-      await expect(badApp.init()).rejects.toThrow(/reserved keys: user/);
-    } finally {
-      await badApp.close();
-    }
+    await expect(
+      NestFactory.createMicroservice(BadDtoAppModule, {
+        transport: Transport.TCP,
+        options: { host: '127.0.0.1', port: 0 },
+        logger: false,
+        abortOnError: false,
+      }),
+    ).rejects.toThrow(/reserved keys: user/);
   });
 });

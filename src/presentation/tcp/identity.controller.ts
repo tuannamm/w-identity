@@ -1,11 +1,9 @@
 import { Controller, Logger, UseFilters } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
-import { MessagePattern } from '@nestjs/microservices';
+import { MessagePattern, Payload } from '@nestjs/microservices';
 import type { GatewayActor } from '@lib-infrastructure/gateway-rpc';
 import {
   CurrentActor,
-  GatewayInput,
-  NoInput,
   RequestId,
 } from '@lib-infrastructure/gateway-rpc/worker';
 import * as Commands from '../../application/commands/identity.commands';
@@ -58,7 +56,7 @@ export class IdentityController {
 
   @MessagePattern('identity.users.create')
   create(
-    @GatewayInput(CreateUserInput) input: CreateUserInput,
+    @Payload() input: CreateUserInput,
     @CurrentActor() actor: GatewayActor,
     @RequestId() requestId?: string,
   ) {
@@ -76,7 +74,7 @@ export class IdentityController {
 
   @MessagePattern('identity.users.list')
   list(
-    @GatewayInput(ListUsersInput) input: ListUsersInput,
+    @Payload() input: ListUsersInput,
     @CurrentActor() actor: GatewayActor,
     @RequestId() requestId?: string,
   ) {
@@ -94,7 +92,7 @@ export class IdentityController {
 
   @MessagePattern('identity.directory.list')
   directory(
-    @GatewayInput(ListDirectoryInput) input: ListDirectoryInput,
+    @Payload() input: ListDirectoryInput,
     @CurrentActor() actor: GatewayActor,
     @RequestId() requestId?: string,
   ) {
@@ -112,7 +110,7 @@ export class IdentityController {
 
   @MessagePattern('identity.users.get')
   get(
-    @GatewayInput(GetUserInput) input: GetUserInput,
+    @Payload() input: GetUserInput,
     @CurrentActor() actor: GatewayActor,
     @RequestId() requestId?: string,
   ) {
@@ -125,7 +123,7 @@ export class IdentityController {
 
   @MessagePattern('identity.users.update')
   update(
-    @GatewayInput(UpdateUserInput) input: UpdateUserInput,
+    @Payload() input: UpdateUserInput,
     @CurrentActor() actor: GatewayActor,
     @RequestId() requestId?: string,
   ) {
@@ -139,7 +137,7 @@ export class IdentityController {
 
   @MessagePattern('identity.users.setStatus')
   status(
-    @GatewayInput(SetUserStatusInput) input: SetUserStatusInput,
+    @Payload() input: SetUserStatusInput,
     @CurrentActor() actor: GatewayActor,
     @RequestId() requestId?: string,
   ) {
@@ -160,7 +158,7 @@ export class IdentityController {
 
   @MessagePattern('identity.users.sendPasswordReset')
   reset(
-    @GatewayInput(SendPasswordResetInput) input: SendPasswordResetInput,
+    @Payload() input: SendPasswordResetInput,
     @CurrentActor() actor: GatewayActor,
     @RequestId() requestId?: string,
   ) {
@@ -180,7 +178,6 @@ export class IdentityController {
   }
 
   @MessagePattern('identity.me.get')
-  @NoInput()
   me(
     @CurrentActor() actor: GatewayActor,
     @RequestId() requestId?: string,
@@ -192,7 +189,7 @@ export class IdentityController {
 
   @MessagePattern('identity.me.updateProfile')
   profile(
-    @GatewayInput(UpdateMyProfileInput) input: UpdateMyProfileInput,
+    @Payload() input: UpdateMyProfileInput,
     @CurrentActor() actor: GatewayActor,
     @RequestId() requestId?: string,
   ) {
