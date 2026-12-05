@@ -1,9 +1,7 @@
 import { test } from '@jest/globals';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
-const require = createRequire(import.meta.url);
 const { Module } = require('@nestjs/common');
 const { NestFactory } = require('@nestjs/core');
 const { Transport, ClientProxyFactory } = require('@nestjs/microservices');
@@ -14,24 +12,24 @@ const {
 } = require('@lib-infrastructure/database');
 const {
   UserRepository,
-} = require('../dist/infrastructure/persistence/mongoose/user/user.repository.js');
+} = require('../src/infrastructure/persistence/mongoose/user/user.repository.ts');
 const {
   AuthorizationPolicy,
-} = require('../dist/application/security/authorization.policy.js');
+} = require('../src/application/security/authorization.policy.ts');
 const {
   IdentityTcpModule,
-} = require('../dist/presentation/tcp/identity-tcp.module.js');
+} = require('../src/presentation/tcp/identity-tcp.module.ts');
 const {
   IdentityCqrsHandlers,
-} = require('../dist/presentation/cqrs/identity.handlers.js');
+} = require('../src/presentation/cqrs/identity.handlers.ts');
 const {
   DEFAULT_USER_PASSWORD,
   IDENTITY_PROVIDER,
   USER_REPOSITORY,
-} = require('../dist/bootstrap/tokens.js');
+} = require('../src/bootstrap/tokens.ts');
 const { CqrsModule, CommandBus, QueryBus } = require('@nestjs/cqrs');
-const Commands = require('../dist/application/commands/identity.commands.js');
-const Queries = require('../dist/application/queries/identity.queries.js');
+const Commands = require('../src/application/commands/identity.commands.ts');
+const Queries = require('../src/application/queries/identity.queries.ts');
 
 // Exercise real TCP controller/filter/use cases/domain/repository/MongoDB.
 // Account lookup is a stub so management/Keycloak setup is outside this fixture.

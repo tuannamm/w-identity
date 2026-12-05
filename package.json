@@ -8,21 +8,20 @@
   "scripts": {
     "build": "nest build",
     "deploy": "nest deploy",
-    "format": "prettier --write \"src/**/*.ts\" \"test/**/*.{ts,mjs}\"",
+    "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
     "start": "nest start",
     "start:dev": "nest start --watch",
     "start:debug": "nest start --debug --watch",
     "start:prod": "node dist/main",
     "seed:admin": "nest build && node dist/seed-admin",
     "lint": "oxlint src/ test/",
-    "test": "NODE_OPTIONS=--experimental-vm-modules jest",
-    "test:watch": "NODE_OPTIONS=--experimental-vm-modules jest --watch",
-    "test:cov": "NODE_OPTIONS=--experimental-vm-modules jest --coverage --runInBand",
-    "test:debug": "NODE_OPTIONS=--experimental-vm-modules node --inspect-brk ../../node_modules/jest/bin/jest.js --runInBand",
-    "test:e2e": "NODE_OPTIONS=--experimental-vm-modules jest --config test/jest-integration.config.cjs --selectProjects e2e --runInBand",
+    "test": "node -e \"require('@lib-infrastructure/jest-preset/run-jest')\" -- --config jest.config.cjs",
+    "test:watch": "node -e \"require('@lib-infrastructure/jest-preset/run-jest')\" -- --config jest.config.cjs --watch",
+    "test:cov": "node -e \"require('@lib-infrastructure/jest-preset/run-jest')\" -- --config jest.config.cjs --coverage --runInBand",
+    "test:debug": "node -e \"require('@lib-infrastructure/jest-preset/run-jest')\" -- --inspect-brk --config jest.config.cjs --runInBand",
+    "test:e2e": "node test/run-infrastructure.cjs e2e",
     "docs:knowledge": "node scripts/build-knowledge-html.mjs && node scripts/build-knowledge-html.mjs ddd documents/ddd && node scripts/build-knowledge-html.mjs authz documents/authz && node scripts/build-knowledge-html.mjs oidc documents/oidc && node scripts/build-knowledge-html.mjs outbox documents/outbox && node scripts/build-knowledge-html.mjs rabbitmq documents/rabbitmq",
-    "test:mongo": "NODE_OPTIONS=--experimental-vm-modules jest --config test/jest-integration.config.cjs --selectProjects mongo --runInBand",
-    "test:profile": "NODE_OPTIONS=--experimental-vm-modules jest --config test/jest-integration.config.cjs --selectProjects profile --runInBand"
+    "test:integration": "node test/run-infrastructure.cjs integration"
   },
   "dependencies": {
     "@lib-infrastructure/core": "^0.0.1",
@@ -63,7 +62,8 @@
     "ts-loader": "^9.5.2",
     "ts-node": "^10.9.2",
     "tsconfig-paths": "^4.2.0",
-    "typescript": "^6.0.2"
+    "typescript": "^6.0.2",
+    "@lib-infrastructure/jest-preset": "^0.0.1"
   },
   "engines": {
     "node": ">=24.9.0"
@@ -72,38 +72,36 @@
     "targets": {
       "test:e2e": {
         "dependsOn": [
-          "build"
-        ],
-        "cache": false
-      },
-      "test:mongo": {
-        "dependsOn": [
-          "build"
-        ],
-        "cache": false
-      },
-      "test:profile": {
-        "dependsOn": [
-          "build"
+          "build",
+          {
+            "projects": [
+              "api-gateway",
+              "w-authorization",
+              "service-discovery"
+            ],
+            "target": "build"
+          }
         ],
         "cache": false
       },
       "test:cov": {
-        "dependsOn": [
-          "^build"
-        ],
+        "dependsOn": [],
         "cache": false
       },
       "test:watch": {
-        "dependsOn": [
-          "^build"
-        ],
+        "dependsOn": [],
         "cache": false
       },
       "test:debug": {
-        "dependsOn": [
-          "^build"
-        ],
+        "dependsOn": [],
+        "cache": false
+      },
+      "test": {
+        "dependsOn": [],
+        "cache": false
+      },
+      "test:integration": {
+        "dependsOn": [],
         "cache": false
       }
     }

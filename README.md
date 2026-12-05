@@ -51,18 +51,17 @@ Event sử dụng envelope `RmqEvent<T>` gồm `id`, `type`, `action`, `source`,
 
 Xem [README của lib](../lib-infrastructure/libs/rabbitmq/README.md) về API gửi event/RPC, ack, timeout và DLQ.
 
-Tất cả nhóm test dùng Jest. Unit/architecture test dùng `.spec.ts`; integration/E2E dùng `.spec.mjs` để giữ fixture ESM và kiểm tra bản build thực tế. Lệnh mặc định chỉ chạy unit/architecture, không cần Docker.
+Tất cả nhóm test dùng Jest. Các test dùng `.spec.ts`; unit và integration kiểm tra mã nguồn, E2E chạy service đã build. Lệnh mặc định chỉ chạy unit/architecture, không cần Docker.
 
 ```bash
 npm exec nx -- run w-identity:test --runInBand
 npm exec nx -- run w-identity:test:watch
 npm exec nx -- run w-identity:test:cov
-npm exec nx -- run w-identity:test:mongo
-npm exec nx -- run w-identity:test:profile
+npm exec nx -- run w-identity:test:integration
 npm exec nx -- run w-identity:test:e2e
 ```
 
-Coverage nằm ở `apps/w-identity/coverage`. Integration chạy tuần tự, dùng database/realm riêng và timeout rõ ràng; lỗi fixture hoặc cleanup làm Jest báo thất bại. `test:profile` cần MongoDB; `test:e2e` cần thêm Keycloak, RabbitMQ, gateway, registry và `w-authorization` đã build (`dist/main.js`: e2e chạy worker phân quyền thật để gateway tra quyền). Các target này tự build service trước khi chạy.
+Coverage nằm ở `apps/w-identity/coverage`. Integration chạy tuần tự, dùng database/realm riêng và timeout rõ ràng; lỗi fixture hoặc cleanup làm Jest báo thất bại. `test:integration` tự chạy MongoDB trong container riêng; `test:e2e` tự chạy MongoDB, Keycloak, RabbitMQ và build các service cần thiết.
 
 `npm exec nx run w-identity:build -- --skipSync`
 
@@ -90,18 +89,12 @@ Spec đầy đủ: `apps/api-gateway/specs/identity/openapi.yml`. API mutation t
 
 ## Kiểm thử tích hợp và E2E
 
-Bộ E2E cũ chưa tương thích với việc tạm khóa quản lý tài khoản và cần cập nhật sau khi có cơ chế phân quyền mới.
+Các target tự tạo và dọn container riêng; Docker phải chạy trước khi test. E2E tự build gateway, registry, identity và authorization, tạo realm/database riêng và dùng SMTP cục bộ.
 
-Các bài test tạo realm/database có tiền tố riêng, tự dọn sau khi chạy và không sửa realm `pm`. SMTP test chỉ nhận thư cục bộ; không gửi ra ngoài.
-
-Chuẩn bị:
-
-1. Chạy MongoDB, Keycloak và RabbitMQ bằng Docker Compose.
-2. Build gateway trong repo của nó: `npm exec nx run api-gateway:build`.
-3. Build registry bằng script hiện có: `npm --prefix apps/service-discovery run build` từ root. Registry là repo riêng và chưa có Nx target trong workspace root.
-4. Từ root chạy `npm exec nx run w-identity:test:e2e -- --skipSync`. Target tự build w-identity và các thư viện của nó trước khi test. Có thể chỉ kiểm tra MongoDB bằng `npm exec nx run w-identity:test:mongo -- --skipSync`.
-
-Biến môi trường tùy chỉnh cho test: `IDENTITY_TEST_KEYCLOAK_URL`, `IDENTITY_TEST_ADMIN`, `IDENTITY_TEST_ADMIN_PASSWORD`, `IDENTITY_TEST_MONGO_URI`. SMTP host mặc định `host.docker.internal` để Keycloak trong Docker kết nối SMTP test trên máy host; nếu Keycloak chạy trực tiếp trên host, đặt `IDENTITY_TEST_SMTP_HOST=127.0.0.1`.
+```bash
+npm exec -- nx run w-identity:test:integration
+npm exec -- nx run w-identity:test:e2e
+```
 
 Health tại `http://localhost:9002/health/live` và `/health/ready`. MongoDB mất kết nối làm readiness trả 503; liveness chỉ kiểm tra nội tại process.
 

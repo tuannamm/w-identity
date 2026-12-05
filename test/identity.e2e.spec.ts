@@ -7,11 +7,9 @@ import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
-import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { verifyMongoRepository } from './mongo.integration.mjs';
-const require = createRequire(import.meta.url);
-const appDir = fileURLToPath(new URL('../', import.meta.url));
+import { verifyMongoRepository } from './mongo-repository.fixture';
+const appDir = path.resolve(__dirname, '..');
 const gatewayDir = path.resolve(appDir, '../api-gateway');
 const authorizationDir = path.resolve(appDir, '../w-authorization');
 const gatewayRequire = createRequire(path.join(gatewayDir, 'package.json'));
@@ -27,9 +25,8 @@ const { createConnection } = require('mongoose');
 const { getConnectionToken } = require('@nestjs/mongoose');
 const { buildGateway } = gatewayRequire('./dist/gateway/bootstrap.js');
 const { createGatewayApp } = gatewayRequire('./dist/create-app.js');
-const { createRegistryApp } =
-  await import('../../service-discovery/dist/create-app.js');
 test('gateway, identity service and real dependencies', async () => {
+  const { createRegistryApp } = await import('../../service-discovery/dist/create-app.js');
   const realm = `identity-test-${randomUUID()}`;
   const database = realm.replaceAll('-', '_');
   const keycloak =

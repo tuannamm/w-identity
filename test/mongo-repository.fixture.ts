@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { createRequire } from 'node:module';
-const require = createRequire(import.meta.url);
 const { Module } = require('@nestjs/common');
 const { NestFactory } = require('@nestjs/core');
 const {
@@ -10,7 +8,7 @@ const {
 } = require('@lib-infrastructure/database');
 const {
   UserRepository,
-} = require('../dist/infrastructure/persistence/mongoose/user/user.repository.js');
+} = require('../src/infrastructure/persistence/mongoose/user/user.repository.ts');
 export async function verifyMongoRepository() {
   const dbName = `identity_test_${randomUUID().replaceAll('-', '')}`;
   class ProfileTestModule {}
