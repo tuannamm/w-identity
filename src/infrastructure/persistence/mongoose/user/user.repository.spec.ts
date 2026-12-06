@@ -24,6 +24,8 @@ it('profile repository retries duplicate-key races and maps storage errors safel
   const calls: any[][] = [];
   const record = {
     keycloakUserId: 'alice',
+    username: 'alice',
+    displayName: 'Alice Nguyen',
     locale: 'vi',
     _id: 'internal',
     createdAt: new Date('2026-01-01'),
@@ -42,10 +44,22 @@ it('profile repository retries duplicate-key races and maps storage errors safel
       };
     },
   } as unknown as Model<ProfileRecord>);
-  const profile = await repository.update('alice', { locale: 'vi' });
+  const profile = await repository.update(
+    'alice',
+    { locale: 'vi' },
+    { username: 'alice', displayName: 'Alice Nguyen' },
+  );
   assert.equal(profile.userId, 'alice');
   assert.equal(profile.createdAt, '2026-01-01T00:00:00.000Z');
   assert.equal('_id' in profile, false);
+  expect(profile).not.toHaveProperty('username');
+  expect(profile).not.toHaveProperty('displayName');
+  expect(calls[0][1].$set).toEqual({
+    locale: 'vi',
+    username: 'alice',
+    displayName: 'Alice Nguyen',
+  });
+  expect(calls[1][1].$set).toEqual(calls[0][1].$set);
   assert.equal(calls[0][2].upsert, true);
   assert.equal(calls[1][2].upsert, undefined);
   const unavailable = new UserRepository({
@@ -54,7 +68,11 @@ it('profile repository retries duplicate-key races and maps storage errors safel
     },
   } as unknown as Model<ProfileRecord>);
   await assert.rejects(
-    unavailable.update('alice', { locale: 'vi' }),
+    unavailable.update(
+      'alice',
+      { locale: 'vi' },
+      { username: 'alice', displayName: 'Alice Nguyen' },
+    ),
     (error) => {
       assert.ok(error instanceof DatabaseError);
       assert.equal(error.code, 'DEPENDENCY_UNAVAILABLE');

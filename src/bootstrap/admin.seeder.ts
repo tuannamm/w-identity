@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { IdentityProviderPort } from '../application/ports/identity-provider.port';
 import type { UserRepositoryPort } from '../application/ports/user-repository.port';
 import { IDENTITY_PROVIDER, USER_REPOSITORY } from './tokens';
+import { toDirectoryUser } from '../domain/policies/directory.policy';
 
 export interface AdminSeedConfig {
   username: string;
@@ -56,25 +57,24 @@ export class AdminSeeder {
     config: AdminSeedConfig,
   ): Promise<{ userId: string; created: boolean }> {
     const existing = await this.identity.findByUsername(config.username);
-    let userId: string;
-    if (existing) userId = existing.userId;
-    else {
-      userId = (
-        await this.identity.create({
-          username: config.username,
-          email: config.email,
-        })
-      ).userId;
+    const account =
+      existing ??
+      (await this.identity.create({
+        username: config.username,
+        email: config.email,
+      }));
+    const { userId } = account;
+    if (!existing) {
       try {
         await this.identity.setTemporaryPassword(userId, config.password);
       } catch {
         throw new Error(
           'Admin account was created but its initial password was not set; send a password reset email',
         );
+      } finally {
+        await this.profiles.update(userId, {}, toDirectoryUser(account));
       }
-    }
-    if (!(await this.profiles.findByUserId(userId)))
-      await this.profiles.update(userId, {});
+    } else await this.profiles.update(userId, {}, toDirectoryUser(account));
     return { userId, created: !existing };
   }
 }

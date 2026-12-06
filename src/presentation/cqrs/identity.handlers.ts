@@ -21,8 +21,9 @@ export class NestCreateUserHandler extends CommandHandlers.CreateUserHandler {
     @Inject(IDENTITY_PROVIDER) identity: IdentityProviderPort,
     auth: AuthorizationPolicy,
     @Inject(DEFAULT_USER_PASSWORD) defaultPassword: string,
+    @Inject(USER_REPOSITORY) profiles: UserRepositoryPort,
   ) {
-    super(identity, auth, defaultPassword);
+    super(identity, auth, defaultPassword, profiles);
   }
 }
 
@@ -31,8 +32,9 @@ export class NestUpdateUserHandler extends CommandHandlers.UpdateUserHandler {
   constructor(
     @Inject(IDENTITY_PROVIDER) identity: IdentityProviderPort,
     auth: AuthorizationPolicy,
+    @Inject(USER_REPOSITORY) profiles: UserRepositoryPort,
   ) {
-    super(identity, auth);
+    super(identity, auth, profiles);
   }
 }
 

@@ -3,6 +3,8 @@ import type { ProfilePatch } from '../../../../domain/models/user';
 
 export interface ProfileRecord extends ProfilePatch {
   keycloakUserId: string;
+  username: string;
+  displayName: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -17,6 +19,12 @@ export interface ProfileRecord extends ProfilePatch {
 export class UserPersistenceEntity implements ProfileRecord {
   @Field({ type: String, required: true, unique: true })
   keycloakUserId!: string;
+
+  @Field({ type: String, required: true })
+  username!: string;
+
+  @Field({ type: String, required: true })
+  displayName!: string;
 
   @Field({ type: String })
   avatarUrl?: string;

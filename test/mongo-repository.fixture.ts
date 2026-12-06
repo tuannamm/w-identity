@@ -32,17 +32,34 @@ export async function verifyMongoRepository() {
   const repository = app.get(UserRepository);
   try {
     const profiles = await Promise.all(
-      Array.from({ length: 20 }, () => repository.update('concurrent', { locale: 'vi' })),
+      Array.from({ length: 20 }, () =>
+        repository.update(
+          'concurrent',
+          { locale: 'vi' },
+          { username: 'concurrent', displayName: 'Concurrent User' },
+        ),
+      ),
     );
     assert.equal(await repository.count({ keycloakUserId: 'concurrent' }), 1);
     assert.ok(
       profiles.every((p) => p.userId === 'concurrent' && !('_id' in p)),
     );
-    const updated = await repository.update('concurrent', {
-      locale: 'vi',
-      timezone: 'Asia/Ho_Chi_Minh',
-    });
+    const updated = await repository.update(
+      'concurrent',
+      {
+        locale: 'vi',
+        timezone: 'Asia/Ho_Chi_Minh',
+      },
+      { username: 'concurrent', displayName: 'Renamed User' },
+    );
     assert.equal(updated.locale, 'vi');
+    const raw = await connection
+      .collection('users')
+      .findOne({ keycloakUserId: 'concurrent' });
+    assert.equal(raw.username, 'concurrent');
+    assert.equal(raw.displayName, 'Renamed User');
+    assert.equal('username' in updated, false);
+    assert.equal('displayName' in updated, false);
     assert.equal(
       (await repository.findByUserId('concurrent')).timezone,
       'Asia/Ho_Chi_Minh',
@@ -54,9 +71,16 @@ export async function verifyMongoRepository() {
     await connection.dropDatabase();
     await app.close();
   }
-  await assert.rejects(repository.update('offline', { locale: 'vi' }), {
-    code: 'DEPENDENCY_UNAVAILABLE',
-  });
+  await assert.rejects(
+    repository.update(
+      'offline',
+      { locale: 'vi' },
+      { username: 'offline', displayName: 'offline' },
+    ),
+    {
+      code: 'DEPENDENCY_UNAVAILABLE',
+    },
+  );
   console.log(
     'PASS MongoDB: unavailable storage produces a sanitized application error',
   );

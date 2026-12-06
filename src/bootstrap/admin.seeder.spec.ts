@@ -85,7 +85,11 @@ describe('AdminSeeder', () => {
       'kc-1',
       config.password,
     );
-    expect(profiles.update).toHaveBeenCalledWith('kc-1', {});
+    expect(profiles.update).toHaveBeenCalledWith(
+      'kc-1',
+      {},
+      { userId: 'kc-1', username: 'admin', displayName: 'admin' },
+    );
   });
   it('never resets the password of an existing account', async () => {
     const { identity, seeder } = fixtures();
@@ -101,7 +105,11 @@ describe('AdminSeeder', () => {
     const { identity, profiles, seeder } = fixtures();
     identity.findByUsername.mockResolvedValue(account('kc-9'));
     await seeder.seed(config);
-    expect(profiles.update).toHaveBeenCalledWith('kc-9', {});
+    expect(profiles.update).toHaveBeenCalledWith(
+      'kc-9',
+      {},
+      { userId: 'kc-9', username: 'admin', displayName: 'admin' },
+    );
     expect(identity.setTemporaryPassword).not.toHaveBeenCalled();
   });
   it('preserves an existing profile on repeated runs', async () => {
@@ -110,7 +118,12 @@ describe('AdminSeeder', () => {
     profiles.findByUserId.mockResolvedValue({ phoneNumber: '0123456789' });
     await seeder.seed(config);
     await seeder.seed(config);
-    expect(profiles.update).not.toHaveBeenCalled();
+    expect(profiles.update).toHaveBeenCalledTimes(2);
+    expect(profiles.update).toHaveBeenLastCalledWith(
+      'kc-9',
+      {},
+      { userId: 'kc-9', username: 'admin', displayName: 'admin' },
+    );
     expect(identity.setTemporaryPassword).not.toHaveBeenCalled();
   });
   it('retries a failed profile write without resetting an existing password', async () => {
@@ -130,12 +143,33 @@ describe('AdminSeeder', () => {
     expect(profiles.update).toHaveBeenCalledTimes(2);
   });
   it('explains a half-finished creation without leaking the password', async () => {
-    const { identity, seeder } = fixtures();
+    const { identity, profiles, seeder } = fixtures();
     identity.setTemporaryPassword.mockRejectedValue(new Error(config.password));
     const error = await seeder.seed(config).catch((e: Error) => e);
     expect(error).toMatchObject({
       message: expect.stringContaining('password reset'),
     });
     expect((error as Error).message).not.toContain(config.password);
+    expect(profiles.update).toHaveBeenCalledWith(
+      'kc-1',
+      {},
+      { userId: 'kc-1', username: 'admin', displayName: 'admin' },
+    );
   });
+});
+
+it('seed-admin uses the current account name even for an existing profile', async () => {
+  const { identity, profiles, seeder } = fixtures();
+  identity.findByUsername.mockResolvedValue({
+    ...account('kc-9'),
+    firstName: ' Admin ',
+    lastName: ' User ',
+  } as never);
+  profiles.findByUserId.mockResolvedValue({ locale: 'vi' });
+  await seeder.seed(config);
+  expect(profiles.update).toHaveBeenCalledWith(
+    'kc-9',
+    {},
+    { userId: 'kc-9', username: 'admin', displayName: 'Admin User' },
+  );
 });

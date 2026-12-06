@@ -331,8 +331,14 @@ test('gateway, identity service and real dependencies', async () => {
       (error) => error.code === 'VALIDATION_ERROR',
     );
     assert.equal(me.userId, id);
-    assert.equal(me.profile, null, 'Queries do not create profiles');
-    assert.equal(rmqMe.profile, null, 'RMQ queries also remain read-only');
+    assert.equal(me.profile.userId, id, 'User creation persists a local record');
+    assert.deepEqual(
+      rmqMe.profile,
+      me.profile,
+      'Queries leave the record unchanged',
+    );
+    assert.equal('username' in me.profile, false);
+    assert.equal('displayName' in me.profile, false);
     await request('PATCH', '/me', userToken, {
       locale: 'vi',
       timezone: 'Asia/Ho_Chi_Minh',

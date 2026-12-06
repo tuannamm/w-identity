@@ -1,6 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { DatabaseError, MongoDBRepository } from '@lib-infrastructure/database';
-import type { UserRepositoryPort } from '../../../../application/ports/user-repository.port';
+import type {
+  StoredUserNames,
+  UserRepositoryPort,
+} from '../../../../application/ports/user-repository.port';
 import type { ProfilePatch, User } from '../../../../domain/models/user';
 import {
   UserPersistenceEntity,
@@ -35,10 +38,21 @@ export class UserRepository
       throw new DatabaseError('Profile storage unavailable');
     }
   }
-  async update(userId: string, patch: ProfilePatch): Promise<User> {
-    return this.write(userId, patch);
+  async update(
+    userId: string,
+    patch: ProfilePatch,
+    names: StoredUserNames,
+  ): Promise<User> {
+    return this.write(userId, {
+      ...patch,
+      username: names.username,
+      displayName: names.displayName,
+    });
   }
-  private async write(userId: string, patch: ProfilePatch): Promise<User> {
+  private async write(
+    userId: string,
+    patch: ProfilePatch & StoredUserNames,
+  ): Promise<User> {
     const filter = { keycloakUserId: userId };
     const update = { $set: patch, $setOnInsert: { keycloakUserId: userId } };
     try {

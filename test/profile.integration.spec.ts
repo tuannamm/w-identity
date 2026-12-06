@@ -36,7 +36,16 @@ const Queries = require('../src/application/queries/identity.queries.ts');
 test('profile policy over TCP and MongoDB', async () => {
   const issuer = 'profile-test-issuer';
   let enabled = true;
-  const identity = { get: async (userId) => ({ userId, enabled }) };
+  const identity = {
+    get: async (userId) => ({
+      userId,
+      username: userId,
+      firstName: ' Alice ',
+      lastName: ' Nguyen ',
+      enabled,
+      emailVerified: false,
+    }),
+  };
   const dbName = `profile_policy_test_${randomUUID().replaceAll('-', '')}`;
   class TestModule {}
   Module({
@@ -141,6 +150,13 @@ test('profile policy over TCP and MongoDB', async () => {
     });
     const me = await send('identity.me.get');
     assert.equal(me.profile.locale, 'vi');
+    const raw = await connection
+      .collection('users')
+      .findOne({ keycloakUserId: 'alice' });
+    assert.equal(raw.username, 'alice');
+    assert.equal(raw.displayName, 'Alice Nguyen');
+    assert.equal('username' in me.profile, false);
+    assert.equal('displayName' in me.profile, false);
     await app
       .get(CommandBus)
       .execute(

@@ -2,6 +2,7 @@ import { ApplicationError } from '../errors/application-error';
 import type { IdentityProviderPort } from '../ports/identity-provider.port';
 import { AuthorizationPolicy } from '../security/authorization.policy';
 import type { UserRepositoryPort } from '../ports/user-repository.port';
+import { toDirectoryUser } from '../../domain/policies/directory.policy';
 import {
   assertActiveAccount,
   validateProfilePatch,
@@ -20,6 +21,7 @@ export class CreateUserHandler {
     private readonly auth: AuthorizationPolicy,
     /** Temporary: Keycloak forces the user to change it at first login. */
     private readonly defaultPassword: string,
+    private readonly profiles: UserRepositoryPort,
   ) {}
   async execute(request: CreateUserCommand) {
     const { input, actor } = request;
@@ -37,6 +39,9 @@ export class CreateUserHandler {
         'Account created; default password could not be set',
         { userId: account.userId },
       );
+    } finally {
+      // The account exists even if its temporary password could not be set.
+      await this.profiles.update(account.userId, {}, toDirectoryUser(account));
     }
     return account;
   }
@@ -45,11 +50,14 @@ export class UpdateUserHandler {
   constructor(
     private readonly identity: IdentityProviderPort,
     private readonly auth: AuthorizationPolicy,
+    private readonly profiles: UserRepositoryPort,
   ) {}
   async execute(request: UpdateUserCommand) {
     const { input, actor } = request;
     this.auth.management(actor);
     await this.identity.update(input.userId, input.patch);
+    const account = await this.identity.get(input.userId);
+    await this.profiles.update(account.userId, {}, toDirectoryUser(account));
   }
 }
 export class SetUserStatusHandler {
@@ -96,6 +104,10 @@ export class UpdateMyProfileHandler {
     this.auth.authenticated(actor);
     const account = await this.identity.get(actor.userId);
     assertActiveAccount(account);
-    return this.profiles.update(actor.userId, validateProfilePatch(input));
+    return this.profiles.update(
+      actor.userId,
+      validateProfilePatch(input),
+      toDirectoryUser(account),
+    );
   }
 }

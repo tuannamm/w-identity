@@ -146,7 +146,11 @@ describe('commands', () => {
       profiles,
       auth,
     ).execute(new Commands.UpdateMyProfileCommand({ locale: 'vi' }, actor));
-    expect(profiles.update).toHaveBeenCalledWith('alice', { locale: 'vi' });
+    expect(profiles.update).toHaveBeenCalledWith(
+      'alice',
+      { locale: 'vi' },
+      { userId: 'alice', username: 'alice', displayName: 'alice' },
+    );
     expect(profiles.findByUserId).not.toHaveBeenCalled();
     expect(result).toEqual(profile);
   });
@@ -200,14 +204,19 @@ describe('commands', () => {
   it('rejects account management from an unauthenticated actor', async () => {
     const operations = [
       () =>
-        new CommandHandlers.CreateUserHandler(identity, auth, '123').execute(
+        new CommandHandlers.CreateUserHandler(
+          identity,
+          auth,
+          '123',
+          profiles,
+        ).execute(
           new Commands.CreateUserCommand(
             { username: 'x', email: 'x@test.dev' },
             stranger,
           ),
         ),
       () =>
-        new CommandHandlers.UpdateUserHandler(identity, auth).execute(
+        new CommandHandlers.UpdateUserHandler(identity, auth, profiles).execute(
           new Commands.UpdateUserCommand(
             { userId: 'alice', patch: {} },
             stranger,
@@ -283,6 +292,7 @@ describe('CreateUser default password', () => {
       identity,
       auth,
       '123',
+      profiles,
     ).execute(new Commands.CreateUserCommand(input, actor));
     expect(result).toBe(created);
     expect(identity.setTemporaryPassword).toHaveBeenCalledWith('kc-bob', '123');
@@ -296,6 +306,7 @@ describe('CreateUser default password', () => {
       identity,
       auth,
       '123',
+      profiles,
     )
       .execute(new Commands.CreateUserCommand(input, actor))
       .catch((e: ApplicationError) => e);
@@ -311,10 +322,151 @@ describe('CreateUser default password', () => {
       new ApplicationError('ACCOUNT_CONFLICT', 'exists'),
     );
     await expect(
-      new CommandHandlers.CreateUserHandler(identity, auth, '123').execute(
-        new Commands.CreateUserCommand(input, actor),
-      ),
+      new CommandHandlers.CreateUserHandler(
+        identity,
+        auth,
+        '123',
+        profiles,
+      ).execute(new Commands.CreateUserCommand(input, actor)),
     ).rejects.toMatchObject({ code: 'ACCOUNT_CONFLICT' });
     expect(identity.setTemporaryPassword).not.toHaveBeenCalled();
+  });
+});
+
+describe('persisted account names', () => {
+  const account = {
+    userId: 'alice',
+    username: 'alice',
+    firstName: ' Alice ',
+    lastName: ' Nguyen ',
+    enabled: true,
+    emailVerified: false,
+  };
+  beforeEach(() => {
+    jest.spyOn(auth, 'management').mockImplementation(() => undefined);
+    identity.create.mockResolvedValue(account);
+    identity.get.mockResolvedValue(account);
+  });
+  const names = {
+    userId: 'alice',
+    username: 'alice',
+    displayName: 'Alice Nguyen',
+  };
+  it('creates a local record using the account returned by the provider', async () => {
+    const result = await new CommandHandlers.CreateUserHandler(
+      identity,
+      auth,
+      '123',
+      profiles,
+    ).execute(
+      new Commands.CreateUserCommand(
+        { username: 'submitted', email: 'a@test.dev' },
+        actor,
+      ),
+    );
+    expect(result).toBe(account);
+    expect(profiles.update).toHaveBeenCalledWith('alice', {}, names);
+  });
+  it('persists names even when setting the password fails', async () => {
+    identity.setTemporaryPassword.mockRejectedValue(
+      new Error('private password'),
+    );
+    await expect(
+      new CommandHandlers.CreateUserHandler(
+        identity,
+        auth,
+        '123',
+        profiles,
+      ).execute(
+        new Commands.CreateUserCommand(
+          { username: 'alice', email: 'a@test.dev' },
+          actor,
+        ),
+      ),
+    ).rejects.toMatchObject({ code: 'ACCOUNT_CREATED_PASSWORD_FAILED' });
+    expect(profiles.update).toHaveBeenCalledWith('alice', {}, names);
+  });
+  it('does not write a record after failed account creation', async () => {
+    identity.create.mockRejectedValue(new Error('unavailable'));
+    await expect(
+      new CommandHandlers.CreateUserHandler(
+        identity,
+        auth,
+        '123',
+        profiles,
+      ).execute(
+        new Commands.CreateUserCommand(
+          { username: 'alice', email: 'a@test.dev' },
+          actor,
+        ),
+      ),
+    ).rejects.toThrow('unavailable');
+    expect(profiles.update).not.toHaveBeenCalled();
+  });
+  it.each([
+    [{ firstName: ' Mei ' }, { ...account, firstName: ' Mei ' }, 'Mei Nguyen'],
+    [{ lastName: ' Tran ' }, { ...account, lastName: ' Tran ' }, 'Alice Tran'],
+    [
+      { firstName: '', lastName: '' },
+      { ...account, firstName: '', lastName: '' },
+      'alice',
+    ],
+    [{ email: 'new@test.dev' }, account, 'Alice Nguyen'],
+  ])(
+    'refreshes names from the account after an update %#',
+    async (patch, current, displayName) => {
+      identity.get.mockResolvedValue(current);
+      await new CommandHandlers.UpdateUserHandler(
+        identity,
+        auth,
+        profiles,
+      ).execute(
+        new Commands.UpdateUserCommand({ userId: 'alice', patch }, actor),
+      );
+      expect(identity.update).toHaveBeenCalledWith('alice', patch);
+      expect(identity.update.mock.invocationCallOrder[0]).toBeLessThan(
+        identity.get.mock.invocationCallOrder[0],
+      );
+      expect(profiles.update).toHaveBeenCalledWith(
+        'alice',
+        {},
+        { userId: 'alice', username: 'alice', displayName },
+      );
+    },
+  );
+  it('does not write names after a rejected account update', async () => {
+    identity.update.mockRejectedValue(new Error('unavailable'));
+    await expect(
+      new CommandHandlers.UpdateUserHandler(identity, auth, profiles).execute(
+        new Commands.UpdateUserCommand(
+          { userId: 'alice', patch: { firstName: 'Bob' } },
+          actor,
+        ),
+      ),
+    ).rejects.toThrow('unavailable');
+    expect(profiles.update).not.toHaveBeenCalled();
+  });
+  it('propagates a failed name write so the caller can retry', async () => {
+    profiles.update.mockRejectedValue(new Error('storage unavailable'));
+    await expect(
+      new CommandHandlers.UpdateUserHandler(identity, auth, profiles).execute(
+        new Commands.UpdateUserCommand(
+          { userId: 'alice', patch: { firstName: 'Bob' } },
+          actor,
+        ),
+      ),
+    ).rejects.toThrow('storage unavailable');
+  });
+  it('adds names on every profile upsert, including the first one', async () => {
+    await new CommandHandlers.UpdateMyProfileHandler(
+      identity,
+      profiles,
+      auth,
+    ).execute(new Commands.UpdateMyProfileCommand({ locale: 'vi' }, actor));
+    expect(profiles.update).toHaveBeenCalledWith(
+      'alice',
+      { locale: 'vi' },
+      names,
+    );
   });
 });
