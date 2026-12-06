@@ -185,7 +185,7 @@ test('gateway, identity service and real dependencies', async () => {
       RABBITMQ_EXCHANGE: `${realm}.events`,
       RABBITMQ_DLX: `${realm}.dlx`,
       RABBITMQ_DLQ: `${realm}.dlq`,
-      RABBITMQ_RETRY_COUNT: '0',
+      RABBITMQ_RETRY_DELAYS_MS: 'none',
       SERVICE_INSTANCE_ID: realm,
       SERVICE_ADVERTISE_HOST: '127.0.0.1',
       REGISTRY_URL: `http://127.0.0.1:${registryPort}`,
