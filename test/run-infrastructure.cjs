@@ -2,6 +2,7 @@ const { spawnSync } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
 const { resolve } = require('node:path');
 const { startMongoReplicaSet, withDatabaseName } = require('@lib-infrastructure/database/testing');
+const { acquireTestInfra } = require('@lib-infrastructure/jest-preset/test-infra');
 const mode = process.argv[2];
 const ids = [];
 const env = { ...process.env };
@@ -26,6 +27,27 @@ async function wait(check, label) {
   throw new Error(`Timed out waiting for ${label}`);
 }
 (async () => {
+  if (mode === 'integration') {
+    const infra = await acquireTestInfra({
+      project: 'w-identity',
+      suite: 'integration',
+      services: ['mongo'],
+    });
+    try {
+      const uri = infra.mongo.baseUri;
+      Object.assign(env, {
+        IDENTITY_TEST_MONGO_URI: uri,
+        AUTHORIZATION_TEST_MONGO_URI: uri,
+        W1_MONGO_URI: infra.mongo.databaseUri('w1'),
+        TIME_TRACKING_MONGO_URI: uri,
+      });
+      const result = spawnSync(process.execPath, [require.resolve('@lib-infrastructure/jest-preset/run-jest'), '--config', resolve('jest.integration.config.cjs')], { stdio: 'inherit', env });
+      process.exitCode = result.status ?? 1;
+    } finally {
+      await infra.cleanup();
+    }
+    return;
+  }
   try {
     const mongo = await startMongoReplicaSet({ image: 'mongo:8', label });
     ids.push(mongo.containerId);

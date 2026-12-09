@@ -58,7 +58,7 @@ npm exec nx -- run w-identity:test --runInBand
 npm exec nx -- run w-identity:test:watch
 npm exec nx -- run w-identity:test:cov
 npm exec nx -- run w-identity:test:integration
-npm exec nx -- run w-identity:test:e2e
+npm exec nx -- run identity-e2e:test:e2e
 ```
 
 Coverage nằm ở `apps/w-identity/coverage`. Integration chạy tuần tự, dùng database/realm riêng và timeout rõ ràng; lỗi fixture hoặc cleanup làm Jest báo thất bại. `test:integration` tự chạy MongoDB trong container riêng; `test:e2e` tự chạy MongoDB, Keycloak, RabbitMQ và build các service cần thiết.
@@ -93,7 +93,7 @@ Các target tự tạo và dọn container riêng; Docker phải chạy trước
 
 ```bash
 npm exec -- nx run w-identity:test:integration
-npm exec -- nx run w-identity:test:e2e
+npm exec -- nx run identity-e2e:test:e2e
 ```
 
 Health tại `http://localhost:9002/health/live` và `/health/ready`. MongoDB mất kết nối làm readiness trả 503; liveness chỉ kiểm tra nội tại process.

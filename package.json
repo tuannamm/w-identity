@@ -19,7 +19,6 @@
     "test:watch": "node -e \"require('@lib-infrastructure/jest-preset/run-jest')\" -- --config jest.config.cjs --watch",
     "test:cov": "node -e \"require('@lib-infrastructure/jest-preset/run-jest')\" -- --config jest.config.cjs --coverage --runInBand",
     "test:debug": "node -e \"require('@lib-infrastructure/jest-preset/run-jest')\" -- --inspect-brk --config jest.config.cjs --runInBand",
-    "test:e2e": "node test/run-infrastructure.cjs e2e",
     "docs:knowledge": "node scripts/build-knowledge-html.mjs && node scripts/build-knowledge-html.mjs ddd documents/ddd && node scripts/build-knowledge-html.mjs authz documents/authz && node scripts/build-knowledge-html.mjs oidc documents/oidc && node scripts/build-knowledge-html.mjs outbox documents/outbox && node scripts/build-knowledge-html.mjs rabbitmq documents/rabbitmq",
     "test:integration": "node test/run-infrastructure.cjs integration"
   },
@@ -70,20 +69,6 @@
   },
   "nx": {
     "targets": {
-      "test:e2e": {
-        "dependsOn": [
-          "build",
-          {
-            "projects": [
-              "api-gateway",
-              "w-authorization",
-              "service-discovery"
-            ],
-            "target": "build"
-          }
-        ],
-        "cache": false
-      },
       "test:cov": {
         "dependsOn": [],
         "cache": false
@@ -98,7 +83,7 @@
       },
       "test": {
         "dependsOn": [],
-        "cache": false
+        "cache": true
       },
       "test:integration": {
         "dependsOn": [],
