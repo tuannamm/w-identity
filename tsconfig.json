@@ -41,6 +41,9 @@
     },
     {
       "path": "../lib-infrastructure/libs/jest-preset"
+    },
+    {
+      "path": "../lib-infrastructure/libs/events"
     }
   ],
   "exclude": [

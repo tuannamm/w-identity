@@ -6,6 +6,7 @@ import {
   getDatabaseConnectionToken,
 } from '@lib-infrastructure/database';
 import { UserRepository } from '../src/infrastructure/persistence/mongoose/user/user.repository';
+import { profileEventImports } from './profile-events.fixture';
 
 describe('users names on Mongo rs0', () => {
   let app;
@@ -17,6 +18,7 @@ describe('users names on Mongo rs0', () => {
     class TestModule {}
     Module({
       imports: [
+        ...profileEventImports,
         DatabaseModule.forRoot({
           uri: process.env.IDENTITY_TEST_MONGO_URI,
           dbName: `identity_names_${randomUUID().replaceAll('-', '')}`,
@@ -66,5 +68,4 @@ describe('users names on Mongo rs0', () => {
     expect(result).not.toHaveProperty('username');
     expect(result).not.toHaveProperty('displayName');
   });
-
 });

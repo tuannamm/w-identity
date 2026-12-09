@@ -9,6 +9,8 @@ import {
 } from '@lib-infrastructure/database';
 import { HealthModule, ServiceDiscoveryModule } from '@lib-infrastructure/core';
 import { RabbitMQModule, RabbitMQService } from '@lib-infrastructure/rabbitmq';
+import { EventPublishModule } from '@lib-infrastructure/events';
+import { UserProfileUpdatedEvent } from './infrastructure/events/user-profile-updated.event';
 import {
   KeycloakModule,
   KeycloakHttpClient,
@@ -42,6 +44,10 @@ const rabbitMQ = RabbitMQModule.forRootAsync({
     DatabaseModule.forFeature([UserRepository]),
     KeycloakModule,
     rabbitMQ,
+    EventPublishModule.forRoot({
+      exchange: process.env.RABBITMQ_EXCHANGE?.trim() || 'pm.events',
+    }),
+    EventPublishModule.forFeature([UserProfileUpdatedEvent]),
     ServiceDiscoveryModule.forRoot(),
     IdentityTcpModule,
     HealthModule.forRootAsync({

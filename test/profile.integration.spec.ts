@@ -2,6 +2,7 @@ import { test } from '@jest/globals';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:net';
+import { profileEventImports } from './profile-events.fixture';
 const { Module } = require('@nestjs/common');
 const { NestFactory } = require('@nestjs/core');
 const { Transport, ClientProxyFactory } = require('@nestjs/microservices');
@@ -27,7 +28,7 @@ const {
   IDENTITY_PROVIDER,
   USER_REPOSITORY,
 } = require('../src/bootstrap/tokens.ts');
-const { CqrsModule, CommandBus, QueryBus } = require('@nestjs/cqrs');
+const { CommandBus, QueryBus } = require('@nestjs/cqrs');
 const Commands = require('../src/application/commands/identity.commands.ts');
 const Queries = require('../src/application/queries/identity.queries.ts');
 
@@ -50,7 +51,7 @@ test('profile policy over TCP and MongoDB', async () => {
   class TestModule {}
   Module({
     imports: [
-      CqrsModule.forRoot(),
+      ...profileEventImports,
       DatabaseModule.forRoot({
         uri:
           process.env.IDENTITY_TEST_MONGO_URI ??

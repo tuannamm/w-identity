@@ -23,6 +23,9 @@
     },
     {
       "path": "../lib-infrastructure/libs/jest-preset/tsconfig.lib.json"
+    },
+    {
+      "path": "../lib-infrastructure/libs/events/tsconfig.lib.json"
     }
   ]
 }

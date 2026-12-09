@@ -1,5 +1,12 @@
-import { Injectable } from '@nestjs/common';
-import { DatabaseError, MongoDBRepository } from '@lib-infrastructure/database';
+import { Inject, Injectable } from '@nestjs/common';
+import { EventBus } from '@nestjs/cqrs';
+import type { ClientSession } from 'mongoose';
+import {
+  DatabaseError,
+  MongoDBRepository,
+  UnitOfWork,
+} from '@lib-infrastructure/database';
+import { UserProfileUpdatedEvent } from '../../../events/user-profile-updated.event';
 import type {
   StoredUserNames,
   UserRepositoryPort,
@@ -10,12 +17,62 @@ import {
   type ProfileRecord,
 } from './user-persistence.entity';
 
+const MAX_DUPLICATE_KEY_FALLBACKS = 5;
+
+class KeycloakUserIdDuplicateRaceError extends Error {}
+
 @Injectable()
 export class UserRepository
   extends MongoDBRepository<ProfileRecord>
   implements UserRepositoryPort
 {
   readonly entity = UserPersistenceEntity;
+  @Inject(UnitOfWork)
+  private readonly uow!: UnitOfWork;
+  @Inject(EventBus)
+  private readonly eventBus!: EventBus;
+
+  private isKeycloakUserIdDuplicateKey(error: unknown): boolean {
+    const mongo = error as {
+      code?: number;
+      keyPattern?: Record<string, unknown> | null;
+      keyValue?: Record<string, unknown> | null;
+      errmsg?: string;
+      message?: string;
+    } | null;
+    if (mongo?.code !== 11000) return false;
+    if (mongo.keyPattern && typeof mongo.keyPattern === 'object') {
+      const keys = Object.keys(mongo.keyPattern);
+      return keys.length === 1 && keys[0] === 'keycloakUserId';
+    }
+    if (mongo.keyValue && typeof mongo.keyValue === 'object') {
+      const keys = Object.keys(mongo.keyValue);
+      return keys.length === 1 && keys[0] === 'keycloakUserId';
+    }
+    return /\bindex:\s*keycloakUserId_1\b/.test(
+      mongo.errmsg ?? mongo.message ?? '',
+    );
+  }
+  private storageFailure(
+    error: unknown,
+    retryDuplicateKey = false,
+  ): DatabaseError {
+    const failure = new DatabaseError('Profile storage unavailable');
+    const mongo = error as {
+      hasErrorLabel?: (label: string) => boolean;
+      errorLabels?: string[];
+    } | null;
+    if (
+      (retryDuplicateKey && this.isKeycloakUserIdDuplicateKey(error)) ||
+      mongo?.hasErrorLabel?.('TransientTransactionError') ||
+      mongo?.errorLabels?.includes('TransientTransactionError')
+    ) {
+      Object.defineProperty(failure, 'errorLabels', {
+        value: ['TransientTransactionError'],
+      });
+    }
+    return failure;
+  }
   private map(record: ProfileRecord): User {
     return {
       userId: record.keycloakUserId,
@@ -30,12 +87,14 @@ export class UserRepository
   async findByUserId(userId: string): Promise<User | null> {
     try {
       const record = await this.model
-        .findOne({ keycloakUserId: userId })
+        .findOne({ keycloakUserId: userId }, null, {
+          session: this.currentSession(),
+        })
         .lean()
         .exec();
       return record ? this.map(record) : null;
-    } catch {
-      throw new DatabaseError('Profile storage unavailable');
+    } catch (error) {
+      throw this.storageFailure(error);
     }
   }
   async update(
@@ -43,45 +102,123 @@ export class UserRepository
     patch: ProfilePatch,
     names: StoredUserNames,
   ): Promise<User> {
-    return this.write(userId, {
+    const fields = {
       ...patch,
       username: names.username,
       displayName: names.displayName,
-    });
-  }
-  private async write(
-    userId: string,
-    patch: ProfilePatch & StoredUserNames,
-  ): Promise<User> {
-    const filter = { keycloakUserId: userId };
-    const update = { $set: patch, $setOnInsert: { keycloakUserId: userId } };
+    };
     try {
-      let record: ProfileRecord | null;
-      try {
-        record = await this.model
-          .findOneAndUpdate(filter, update, {
-            upsert: true,
-            returnDocument: 'after',
-            runValidators: true,
-            setDefaultsOnInsert: true,
-          })
-          .lean()
-          .exec();
-      } catch (error) {
-        if ((error as { code?: number }).code !== 11000) throw error;
-        record = await this.model
-          .findOneAndUpdate(
-            filter,
-            { $set: patch },
-            { returnDocument: 'after', runValidators: true },
-          )
-          .lean()
-          .exec();
+      if (this.uow.inTransaction()) {
+        const unchanged = await this.updateUnchanged(
+          userId,
+          fields,
+          this.uow.currentSession(),
+        );
+        if (unchanged) return unchanged;
+        return await this.writeNameChangeOrCreate(userId, fields, true);
       }
-      if (!record) throw new Error('Missing profile');
+
+      for (let attempt = 1; ; attempt++) {
+        const unchanged = await this.updateUnchanged(userId, fields);
+        if (unchanged) return unchanged;
+        try {
+          return await this.uow.run(() =>
+            this.writeNameChangeOrCreate(userId, fields, false),
+          );
+        } catch (error) {
+          if (
+            error instanceof KeycloakUserIdDuplicateRaceError &&
+            attempt < MAX_DUPLICATE_KEY_FALLBACKS
+          ) {
+            continue;
+          }
+          throw error;
+        }
+      }
+    } catch (error) {
+      throw this.storageFailure(error);
+    }
+  }
+  private async updateUnchanged(
+    userId: string,
+    fields: ProfilePatch & StoredUserNames,
+    session?: ClientSession,
+  ): Promise<User | null> {
+    const record = await this.model
+      .findOneAndUpdate(
+        {
+          keycloakUserId: userId,
+          username: fields.username,
+          displayName: fields.displayName,
+        },
+        { $set: fields },
+        {
+          returnDocument: 'after',
+          runValidators: true,
+          ...(session ? { session } : {}),
+        },
+      )
+      .lean()
+      .exec();
+    return record ? this.map(record) : null;
+  }
+  private async writeNameChangeOrCreate(
+    userId: string,
+    fields: ProfilePatch & StoredUserNames,
+    retryDuplicateInTransaction: boolean,
+  ): Promise<User> {
+    const filter = {
+      keycloakUserId: userId,
+      $or: [
+        { username: { $ne: fields.username } },
+        { displayName: { $ne: fields.displayName } },
+      ],
+    };
+    const update = {
+      $set: fields,
+      $inc: { profileVersion: 1 },
+      $setOnInsert: { keycloakUserId: userId },
+    };
+    try {
+      const record = await this.model
+        .findOneAndUpdate(filter, update, {
+          upsert: true,
+          returnDocument: 'after',
+          runValidators: true,
+          setDefaultsOnInsert: true,
+          session: this.uow.currentSession(),
+        })
+        .lean()
+        .exec();
+      if (
+        !record ||
+        typeof record.profileVersion !== 'number' ||
+        !Number.isSafeInteger(record.profileVersion) ||
+        record.profileVersion < 1
+      ) {
+        throw new Error('Missing profile');
+      }
+      this.eventBus.publish(
+        new UserProfileUpdatedEvent({
+          userId: record.keycloakUserId,
+          displayName: record.displayName,
+          username: record.username,
+          profileVersion: record.profileVersion,
+        }),
+      );
       return this.map(record);
-    } catch {
-      throw new DatabaseError('Profile storage unavailable');
+    } catch (error) {
+      if (
+        !retryDuplicateInTransaction &&
+        this.isKeycloakUserIdDuplicateKey(error)
+      ) {
+        // Exit this transaction immediately so the caller can fall back to the
+        // non-transactional unchanged-name path instead of burning tx retries.
+        throw new KeycloakUserIdDuplicateRaceError();
+      }
+      // Inside an outer transaction, retry the whole unit of work on a
+      // keycloakUserId duplicate-key race so name comparison uses a fresh snapshot.
+      throw this.storageFailure(error, retryDuplicateInTransaction);
     }
   }
 }

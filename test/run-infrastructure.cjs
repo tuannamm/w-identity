@@ -36,6 +36,8 @@ async function wait(check, label) {
     try {
       const uri = infra.mongo.baseUri;
       Object.assign(env, {
+        SERVICE_NAME: 'w-identity',
+        RABBITMQ_URI: '',
         IDENTITY_TEST_MONGO_URI: uri,
         AUTHORIZATION_TEST_MONGO_URI: uri,
         W1_MONGO_URI: infra.mongo.databaseUri('w1'),
@@ -52,7 +54,7 @@ async function wait(check, label) {
     const mongo = await startMongoReplicaSet({ image: 'mongo:8', label });
     ids.push(mongo.containerId);
     const uri = mongo.uri;
-    Object.assign(env, { IDENTITY_TEST_MONGO_URI: uri, AUTHORIZATION_TEST_MONGO_URI: uri, W1_MONGO_URI: withDatabaseName(uri, 'resource_w1_test'), TIME_TRACKING_MONGO_URI: uri });
+    Object.assign(env, { SERVICE_NAME: env.SERVICE_NAME?.trim() || 'w-identity', IDENTITY_TEST_MONGO_URI: uri, AUTHORIZATION_TEST_MONGO_URI: uri, W1_MONGO_URI: withDatabaseName(uri, 'resource_w1_test'), TIME_TRACKING_MONGO_URI: uri });
     if (mode === 'e2e') {
       const rabbit = start('rabbitmq:3.13-management', 5672);
       const keycloak = start('quay.io/keycloak/keycloak:26.0', 8080, ['-e', 'KEYCLOAK_ADMIN=admin', '-e', 'KEYCLOAK_ADMIN_PASSWORD=admin'], ['start-dev']);

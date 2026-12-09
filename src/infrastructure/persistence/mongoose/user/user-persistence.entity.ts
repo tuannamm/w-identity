@@ -5,6 +5,7 @@ export interface ProfileRecord extends ProfilePatch {
   keycloakUserId: string;
   username: string;
   displayName: string;
+  profileVersion?: number;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -37,6 +38,9 @@ export class UserPersistenceEntity implements ProfileRecord {
 
   @Field({ type: String })
   locale?: string;
+
+  @Field({ type: Number })
+  profileVersion?: number;
 
   createdAt!: Date;
   updatedAt!: Date;
