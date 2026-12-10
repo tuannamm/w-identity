@@ -190,13 +190,13 @@ describe('gateway-rpc presentation boundary and handler coverage', () => {
       'identity.users.sendPasswordReset': SendPasswordResetInput,
       'identity.me.updateProfile': UpdateMyProfileInput,
     };
-    const expectedNoInputs = ['identity.me.get'] as const;
+    const expectedNoInputs = [
+      'identity.me.get',
+      'identity.users.countByStatus',
+    ] as const;
 
     const scanner = new MetadataScanner();
-    const discovered = new Map<
-      string,
-      ReturnType<typeof readPayloadParams>
-    >();
+    const discovered = new Map<string, ReturnType<typeof readPayloadParams>>();
     for (const name of scanner.getAllMethodNames(
       IdentityController.prototype,
     )) {
@@ -291,8 +291,10 @@ describe('gateway-rpc presentation boundary and handler coverage', () => {
   });
 
   it('registers IdentityTcpModule (and GatewayRpcModule boot guard) in AppModule', () => {
-    const appImports = (Reflect.getMetadata(MODULE_METADATA.IMPORTS, AppModule) ??
-      []) as unknown[];
+    const appImports = (Reflect.getMetadata(
+      MODULE_METADATA.IMPORTS,
+      AppModule,
+    ) ?? []) as unknown[];
     expect(appImports).toContain(IdentityTcpModule);
 
     const tcpControllers = (Reflect.getMetadata(

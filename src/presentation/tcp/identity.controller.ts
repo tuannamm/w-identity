@@ -78,15 +78,10 @@ export class IdentityController {
     @CurrentActor() actor: GatewayActor,
     @RequestId() requestId?: string,
   ) {
-    return this.run(
-      'identity.users.list',
-      actor,
-      requestId,
-      actor.userId,
-      () =>
-        this.queries.execute(
-          new Queries.ListUsersQuery({ ...input }, toActor(actor)),
-        ),
+    return this.run('identity.users.list', actor, requestId, actor.userId, () =>
+      this.queries.execute(
+        new Queries.ListUsersQuery({ ...input }, toActor(actor)),
+      ),
     );
   }
 
@@ -105,6 +100,21 @@ export class IdentityController {
         this.queries.execute(
           new Queries.ListDirectoryQuery({ ...input }, toActor(actor)),
         ),
+    );
+  }
+
+  @MessagePattern('identity.users.countByStatus')
+  countByStatus(
+    @CurrentActor() actor: GatewayActor,
+    @RequestId() requestId?: string,
+  ) {
+    return this.run(
+      'identity.users.countByStatus',
+      actor,
+      requestId,
+      actor.userId,
+      () =>
+        this.queries.execute(new Queries.CountUsersByStatusQuery(actor.userId)),
     );
   }
 
@@ -178,10 +188,7 @@ export class IdentityController {
   }
 
   @MessagePattern('identity.me.get')
-  me(
-    @CurrentActor() actor: GatewayActor,
-    @RequestId() requestId?: string,
-  ) {
+  me(@CurrentActor() actor: GatewayActor, @RequestId() requestId?: string) {
     return this.run('identity.me.get', actor, requestId, actor.userId, () =>
       this.queries.execute(new Queries.GetMeQuery(toActor(actor))),
     );

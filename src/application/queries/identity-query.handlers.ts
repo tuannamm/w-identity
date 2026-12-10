@@ -12,6 +12,7 @@ import {
   ListDirectoryQuery,
   GetUserQuery,
   GetMeQuery,
+  CountUsersByStatusQuery,
 } from './identity.queries';
 
 export class ListUsersHandler {
@@ -107,5 +108,25 @@ export class GetMeHandler {
       ...account,
       profile: await this.profiles.findByUserId(actor.userId),
     };
+  }
+}
+
+/** Reconciliation read for system callers only; Keycloak owns the status. */
+export class CountUsersByStatusHandler {
+  constructor(
+    private readonly identity: IdentityProviderPort,
+    private readonly callers: ReadonlySet<string>,
+  ) {}
+  async execute({ callerId }: CountUsersByStatusQuery) {
+    if (!this.callers.has(callerId))
+      throw new ApplicationError('FORBIDDEN', 'Caller is not allowed');
+    const asOf = new Date().toISOString();
+    // Keycloak's enabled count includes service accounts; the directory does
+    // not. It scans every account, which is fine for a periodic reconciliation.
+    const [{ total: active }, disabled] = await Promise.all([
+      this.identity.listDirectory({ offset: 0, limit: 0 }),
+      this.identity.count({ enabled: false }),
+    ]);
+    return { active, disabled, asOf };
   }
 }

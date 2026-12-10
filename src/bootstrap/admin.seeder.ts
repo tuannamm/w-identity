@@ -72,7 +72,11 @@ export class AdminSeeder {
           'Admin account was created but its initial password was not set; send a password reset email',
         );
       } finally {
-        await this.profiles.update(userId, {}, toDirectoryUser(account));
+        await this.profiles.recordCreated(
+          userId,
+          account.enabled,
+          toDirectoryUser(account),
+        );
       }
     } else await this.profiles.update(userId, {}, toDirectoryUser(account));
     return { userId, created: !existing };

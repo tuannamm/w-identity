@@ -41,7 +41,11 @@ export class CreateUserHandler {
       );
     } finally {
       // The account exists even if its temporary password could not be set.
-      await this.profiles.update(account.userId, {}, toDirectoryUser(account));
+      await this.profiles.recordCreated(
+        account.userId,
+        account.enabled,
+        toDirectoryUser(account),
+      );
     }
     return account;
   }
@@ -64,11 +68,21 @@ export class SetUserStatusHandler {
   constructor(
     private readonly identity: IdentityProviderPort,
     private readonly auth: AuthorizationPolicy,
+    private readonly profiles: UserRepositoryPort,
   ) {}
   async execute(request: SetUserStatusCommand) {
     const { input, actor } = request;
     this.auth.management(actor);
+    const account = await this.identity.get(input.userId);
     await this.identity.setEnabled(input.userId, input.enabled);
+    // shortcut: Keycloak and this record are not one transaction; a failure or
+    // race in between is healed by the countByStatus reconciliation.
+    await this.profiles.recordStatus(
+      input.userId,
+      input.enabled,
+      account.enabled,
+      toDirectoryUser(account),
+    );
     if (!input.enabled) {
       try {
         await this.identity.logout(input.userId);

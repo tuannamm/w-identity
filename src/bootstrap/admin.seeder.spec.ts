@@ -23,6 +23,7 @@ function fixtures() {
   const profiles = {
     findByUserId: jest.fn(async () => null as object | null),
     update: jest.fn(async () => ({})),
+    recordCreated: jest.fn(async () => undefined),
   };
   const seeder = new AdminSeeder(identity as never, profiles as never);
   return { identity, profiles, seeder };
@@ -85,11 +86,11 @@ describe('AdminSeeder', () => {
       'kc-1',
       config.password,
     );
-    expect(profiles.update).toHaveBeenCalledWith(
-      'kc-1',
-      {},
-      { userId: 'kc-1', username: 'admin', displayName: 'admin' },
-    );
+    expect(profiles.recordCreated).toHaveBeenCalledWith('kc-1', true, {
+      userId: 'kc-1',
+      username: 'admin',
+      displayName: 'admin',
+    });
   });
   it('never resets the password of an existing account', async () => {
     const { identity, seeder } = fixtures();
@@ -150,11 +151,11 @@ describe('AdminSeeder', () => {
       message: expect.stringContaining('password reset'),
     });
     expect((error as Error).message).not.toContain(config.password);
-    expect(profiles.update).toHaveBeenCalledWith(
-      'kc-1',
-      {},
-      { userId: 'kc-1', username: 'admin', displayName: 'admin' },
-    );
+    expect(profiles.recordCreated).toHaveBeenCalledWith('kc-1', true, {
+      userId: 'kc-1',
+      username: 'admin',
+      displayName: 'admin',
+    });
   });
 });
 

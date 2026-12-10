@@ -33,3 +33,7 @@ export class ListDirectoryQuery {
 export class GetMeQuery {
   constructor(readonly actor: Actor) {}
 }
+
+export class CountUsersByStatusQuery {
+  constructor(readonly callerId: string) {}
+}

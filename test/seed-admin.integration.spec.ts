@@ -41,7 +41,9 @@ describe('seed-admin bootstrap defaults and outbox relay opt-in', () => {
   let envSnapshot: Record<string, string | undefined>;
 
   beforeEach(() => {
-    envSnapshot = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+    envSnapshot = Object.fromEntries(
+      keys.map((key) => [key, process.env[key]]),
+    );
   });
 
   afterEach(() => {
@@ -76,8 +78,11 @@ describe('seed-admin bootstrap defaults and outbox relay opt-in', () => {
       setTemporaryPassword: jest.fn(async () => undefined),
     };
 
-    const { moduleClass, relayOutbox, restoreEnv: restoreSeedEnv } =
-      await createSeedAdminModule({ ignoreEnvFile: true });
+    const {
+      moduleClass,
+      relayOutbox,
+      restoreEnv: restoreSeedEnv,
+    } = await createSeedAdminModule({ ignoreEnvFile: true });
     let app;
     let connection: DatabaseConnection | undefined;
     try {
@@ -119,8 +124,12 @@ describe('seed-admin bootstrap defaults and outbox relay opt-in', () => {
       const outboxRows = await connection
         .collection(OUTBOX_COLLECTION)
         .find({})
+        .sort({ seq: 1 })
         .toArray();
-      expect(outboxRows).toHaveLength(1);
+      expect(outboxRows.map((row) => row.routingKey)).toEqual([
+        'user.profile_updated',
+        'user.created',
+      ]);
       expect(outboxRows[0]).toMatchObject({
         source: DEFAULT_SEED_SERVICE_NAME,
         routingKey: 'user.profile_updated',

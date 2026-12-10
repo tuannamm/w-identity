@@ -58,6 +58,8 @@ beforeEach(() => {
         Parameters<UserRepositoryPort['update']>
       >()
       .mockResolvedValue(profile),
+    recordCreated: jest.fn(),
+    recordStatus: jest.fn(),
   };
 });
 
@@ -223,7 +225,11 @@ describe('commands', () => {
           ),
         ),
       () =>
-        new CommandHandlers.SetUserStatusHandler(identity, auth).execute(
+        new CommandHandlers.SetUserStatusHandler(
+          identity,
+          auth,
+          profiles,
+        ).execute(
           new Commands.SetUserStatusCommand(
             { userId: 'alice', enabled: false },
             stranger,
@@ -261,7 +267,11 @@ describe('commands', () => {
     jest.spyOn(auth, 'management').mockImplementation(() => undefined);
     identity.logout.mockRejectedValue(new Error('offline'));
     await expect(
-      new CommandHandlers.SetUserStatusHandler(identity, auth).execute(
+      new CommandHandlers.SetUserStatusHandler(
+        identity,
+        auth,
+        profiles,
+      ).execute(
         new Commands.SetUserStatusCommand(
           { userId: 'alice', enabled: false },
           actor,
@@ -272,6 +282,12 @@ describe('commands', () => {
       details: { userId: 'alice' },
     });
     expect(identity.setEnabled).toHaveBeenCalledWith('alice', false);
+    // The account is disabled even though the logout failed.
+    expect(profiles.recordStatus).toHaveBeenCalledWith('alice', false, true, {
+      userId: 'alice',
+      username: 'alice',
+      displayName: 'alice',
+    });
   });
 });
 
@@ -299,6 +315,11 @@ describe('CreateUser default password', () => {
     expect(identity.create.mock.invocationCallOrder[0]).toBeLessThan(
       identity.setTemporaryPassword.mock.invocationCallOrder[0],
     );
+    expect(profiles.recordCreated).toHaveBeenCalledWith('kc-bob', true, {
+      userId: 'kc-bob',
+      username: 'bob',
+      displayName: 'bob',
+    });
   });
   it('reports which account is left without a password, without leaking it', async () => {
     identity.setTemporaryPassword.mockRejectedValue(new Error('123 rejected'));
@@ -365,7 +386,7 @@ describe('persisted account names', () => {
       ),
     );
     expect(result).toBe(account);
-    expect(profiles.update).toHaveBeenCalledWith('alice', {}, names);
+    expect(profiles.recordCreated).toHaveBeenCalledWith('alice', true, names);
   });
   it('persists names even when setting the password fails', async () => {
     identity.setTemporaryPassword.mockRejectedValue(
@@ -384,7 +405,7 @@ describe('persisted account names', () => {
         ),
       ),
     ).rejects.toMatchObject({ code: 'ACCOUNT_CREATED_PASSWORD_FAILED' });
-    expect(profiles.update).toHaveBeenCalledWith('alice', {}, names);
+    expect(profiles.recordCreated).toHaveBeenCalledWith('alice', true, names);
   });
   it('does not write a record after failed account creation', async () => {
     identity.create.mockRejectedValue(new Error('unavailable'));
@@ -401,7 +422,7 @@ describe('persisted account names', () => {
         ),
       ),
     ).rejects.toThrow('unavailable');
-    expect(profiles.update).not.toHaveBeenCalled();
+    expect(profiles.recordCreated).not.toHaveBeenCalled();
   });
   it.each([
     [{ firstName: ' Mei ' }, { ...account, firstName: ' Mei ' }, 'Mei Nguyen'],
@@ -468,5 +489,30 @@ describe('persisted account names', () => {
       { locale: 'vi' },
       names,
     );
+  });
+});
+
+describe('countByStatus', () => {
+  const handler = () =>
+    new QueryHandlers.CountUsersByStatusHandler(
+      identity,
+      new Set(['system:w-dashboard']),
+    );
+  it('counts both statuses for an allowed system caller', async () => {
+    // Active excludes service accounts, so it comes from the directory.
+    identity.listDirectory.mockResolvedValue({ items: [], total: 7 });
+    identity.count.mockResolvedValue(2);
+    await expect(
+      handler().execute(
+        new Queries.CountUsersByStatusQuery('system:w-dashboard'),
+      ),
+    ).resolves.toEqual({ active: 7, disabled: 2, asOf: expect.any(String) });
+    expect(identity.count).toHaveBeenCalledWith({ enabled: false });
+  });
+  it('refuses any other caller before reading', async () => {
+    await expect(
+      handler().execute(new Queries.CountUsersByStatusQuery('alice')),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(identity.count).not.toHaveBeenCalled();
   });
 });

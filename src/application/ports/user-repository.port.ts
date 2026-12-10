@@ -11,4 +11,20 @@ export interface UserRepositoryPort {
     patch: ProfilePatch,
     names: StoredUserNames,
   ): Promise<User>;
+  /** Stores the profile of a new account and announces `user.created` once. */
+  recordCreated(
+    userId: string,
+    enabled: boolean,
+    names: StoredUserNames,
+  ): Promise<void>;
+  /**
+   * Announces `user.status_changed` when the status differs from the stored
+   * one; `wasEnabled` stands in for accounts with no stored status yet.
+   */
+  recordStatus(
+    userId: string,
+    enabled: boolean,
+    wasEnabled: boolean,
+    names: StoredUserNames,
+  ): Promise<void>;
 }

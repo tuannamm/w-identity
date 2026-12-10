@@ -1,11 +1,14 @@
 import { Entity, Field } from '@lib-infrastructure/database';
 import type { ProfilePatch } from '../../../../domain/models/user';
+import type { UserStatus } from '../../../../domain/models/user-account';
 
 export interface ProfileRecord extends ProfilePatch {
   keycloakUserId: string;
   username: string;
   displayName: string;
   profileVersion?: number;
+  status?: UserStatus;
+  statusVersion?: number;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -41,6 +44,12 @@ export class UserPersistenceEntity implements ProfileRecord {
 
   @Field({ type: Number })
   profileVersion?: number;
+
+  @Field({ type: String })
+  status?: UserStatus;
+
+  @Field({ type: Number })
+  statusVersion?: number;
 
   createdAt!: Date;
   updatedAt!: Date;

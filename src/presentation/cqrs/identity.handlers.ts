@@ -1,4 +1,5 @@
-import { Inject } from '@nestjs/common';
+import { Inject, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { CommandHandler, QueryHandler } from '@nestjs/cqrs';
 import * as Commands from '../../application/commands/identity.commands';
 import * as CommandHandlers from '../../application/commands/identity-command.handlers';
@@ -45,8 +46,9 @@ export class NestSetUserStatusHandler
   constructor(
     @Inject(IDENTITY_PROVIDER) identity: IdentityProviderPort,
     auth: AuthorizationPolicy,
+    @Inject(USER_REPOSITORY) profiles: UserRepositoryPort,
   ) {
-    super(identity, auth);
+    super(identity, auth, profiles);
   }
 }
 
@@ -119,7 +121,29 @@ export class NestGetMeHandler extends QueryHandlers.GetMeHandler {
   }
 }
 
+@QueryHandler(Queries.CountUsersByStatusQuery)
+export class NestCountUsersByStatusHandler
+  extends QueryHandlers.CountUsersByStatusHandler
+{
+  constructor(
+    @Inject(IDENTITY_PROVIDER) identity: IdentityProviderPort,
+    @Optional() config?: ConfigService,
+  ) {
+    // Empty by default: no caller may read the counts.
+    super(
+      identity,
+      new Set(
+        (config?.get<string>('DASHBOARD_SNAPSHOT_CALLERS') ?? '')
+          .split(',')
+          .map((caller) => caller.trim())
+          .filter(Boolean),
+      ),
+    );
+  }
+}
+
 export const IdentityCqrsHandlers = [
+  NestCountUsersByStatusHandler,
   NestCreateUserHandler,
   NestUpdateUserHandler,
   NestSetUserStatusHandler,

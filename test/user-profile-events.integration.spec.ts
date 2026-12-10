@@ -71,7 +71,10 @@ describe('user.profile_updated transactional outbox on real MongoDB', () => {
   });
 
   const events = () =>
-    connection.collection(OUTBOX_COLLECTION).find({}).toArray();
+    connection
+      .collection(OUTBOX_COLLECTION)
+      .find({ routingKey: 'user.profile_updated' })
+      .toArray();
 
   function identityFixture() {
     const account: UserAccount = {
@@ -93,6 +96,65 @@ describe('user.profile_updated transactional outbox on real MongoDB', () => {
     };
     return { account, identity: identity as unknown as IdentityProviderPort };
   }
+
+  const statusEvents = async () =>
+    (
+      await connection
+        .collection(OUTBOX_COLLECTION)
+        .find({ routingKey: { $in: ['user.created', 'user.status_changed'] } })
+        .sort({ seq: 1 })
+        .toArray()
+    ).map((row) => [row.routingKey, row.envelope.data]);
+
+  it('emits user.created once and user.status_changed only on a real change', async () => {
+    const created = [
+      'user.created',
+      { userId: actor.userId, status: 'active', entityVersion: 1 },
+    ];
+    await repository.recordCreated(actor.userId, true, names);
+    await repository.recordCreated(actor.userId, true, names);
+    expect(await statusEvents()).toEqual([created]);
+
+    await repository.recordStatus(actor.userId, true, true, names);
+    expect(await statusEvents()).toEqual([created]);
+    await expect(
+      uow.run(async () => {
+        await repository.recordStatus(actor.userId, false, true, names);
+        throw new Error('abort');
+      }),
+    ).rejects.toThrow('abort');
+    expect(await statusEvents()).toEqual([created]);
+
+    // The stored status wins over a stale reading of the account.
+    await repository.recordStatus(actor.userId, false, false, names);
+    await repository.recordStatus(actor.userId, true, false, names);
+    expect((await statusEvents()).slice(1)).toEqual(
+      [
+        ['disabled', 'active', 2],
+        ['active', 'disabled', 3],
+      ].map(([status, previousStatus, entityVersion]) => [
+        'user.status_changed',
+        { userId: actor.userId, status, previousStatus, entityVersion },
+      ]),
+    );
+  });
+
+  it('uses the account reading for a user with no stored status', async () => {
+    await repository.recordStatus(actor.userId, true, true, names);
+    expect(await statusEvents()).toEqual([]);
+    await repository.recordStatus(actor.userId, false, true, names);
+    expect(await statusEvents()).toEqual([
+      [
+        'user.status_changed',
+        {
+          userId: actor.userId,
+          status: 'disabled',
+          previousStatus: 'active',
+          entityVersion: 1,
+        },
+      ],
+    ]);
+  });
 
   it('commits users and the exact v1 event together using the Keycloak sub', async () => {
     await uow.run(async () => {

@@ -24,6 +24,10 @@ import {
   OutboxRelayService,
 } from '@lib-infrastructure/events';
 import { UserProfileUpdatedEvent } from './infrastructure/events/user-profile-updated.event';
+import {
+  UserCreatedEvent,
+  UserStatusChangedEvent,
+} from './infrastructure/events/user-status.events';
 import { IDENTITY_PROVIDER, USER_REPOSITORY } from './bootstrap/tokens';
 import { UserRepository } from './infrastructure/persistence/mongoose/user/user.repository';
 import { AdminSeeder, readAdminSeedSettings } from './bootstrap/admin.seeder';
@@ -81,7 +85,11 @@ export async function createSeedAdminModule(
         DatabaseModule,
         DatabaseModule.forFeature([UserRepository]),
         EventPublishModule.forRoot({ exchange }),
-        EventPublishModule.forFeature([UserProfileUpdatedEvent]),
+        EventPublishModule.forFeature([
+          UserProfileUpdatedEvent,
+          UserCreatedEvent,
+          UserStatusChangedEvent,
+        ]),
       ],
       providers: [
         {

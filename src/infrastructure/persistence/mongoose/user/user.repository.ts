@@ -13,6 +13,14 @@ import type {
 } from '../../../../application/ports/user-repository.port';
 import type { ProfilePatch, User } from '../../../../domain/models/user';
 import {
+  statusOf,
+  type UserStatus,
+} from '../../../../domain/models/user-account';
+import {
+  UserCreatedEvent,
+  UserStatusChangedEvent,
+} from '../../../events/user-status.events';
+import {
   UserPersistenceEntity,
   type ProfileRecord,
 } from './user-persistence.entity';
@@ -135,6 +143,71 @@ export class UserRepository
           throw error;
         }
       }
+    } catch (error) {
+      throw this.storageFailure(error);
+    }
+  }
+  async recordCreated(
+    userId: string,
+    enabled: boolean,
+    names: StoredUserNames,
+  ): Promise<void> {
+    await this.uow.run(async () => {
+      await this.update(userId, {}, names);
+      const status = statusOf(enabled);
+      if (
+        await this.writeStatus(userId, { status: { $exists: false } }, status)
+      )
+        this.eventBus.publish(
+          new UserCreatedEvent({ userId, status, entityVersion: 1 }),
+        );
+    });
+  }
+  async recordStatus(
+    userId: string,
+    enabled: boolean,
+    wasEnabled: boolean,
+    names: StoredUserNames,
+  ): Promise<void> {
+    await this.uow.run(async () => {
+      await this.update(userId, {}, names);
+      const stored = await this.model
+        .findOne({ keycloakUserId: userId }, { status: 1 })
+        .session(this.uow.currentSession() ?? null)
+        .lean()
+        .exec();
+      const status = statusOf(enabled);
+      const previousStatus = stored?.status ?? statusOf(wasEnabled);
+      if (previousStatus === status) return;
+      // Same snapshot as the read: a concurrent change aborts and retries.
+      const entityVersion = await this.writeStatus(userId, {}, status);
+      if (entityVersion)
+        this.eventBus.publish(
+          new UserStatusChangedEvent({
+            userId,
+            status,
+            previousStatus,
+            entityVersion,
+          }),
+        );
+    });
+  }
+  /** Returns the new statusVersion, or undefined when `condition` fails. */
+  private async writeStatus(
+    userId: string,
+    condition: Record<string, unknown>,
+    status: UserStatus,
+  ): Promise<number | undefined> {
+    try {
+      const record = await this.model
+        .findOneAndUpdate(
+          { keycloakUserId: userId, ...condition },
+          { $set: { status }, $inc: { statusVersion: 1 } },
+          { returnDocument: 'after', session: this.uow.currentSession() },
+        )
+        .lean()
+        .exec();
+      return record?.statusVersion;
     } catch (error) {
       throw this.storageFailure(error);
     }
