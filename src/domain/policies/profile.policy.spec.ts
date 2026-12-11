@@ -25,8 +25,18 @@ describe('profile business rules', () => {
     expect(validateProfilePatch({ locale: 'vi' })).toEqual({ locale: 'vi' });
   });
 
+  it('trims names', () => {
+    expect(
+      validateProfilePatch({ firstName: '  An ', lastName: 'Nguyễn Văn' }),
+    ).toEqual({ firstName: 'An', lastName: 'Nguyễn Văn' });
+  });
+
   it.each([
     {},
+    { firstName: '  ' },
+    { lastName: 'a'.repeat(101) },
+    { firstName: 'A\u0000n' },
+    { lastName: 'Nguyen\n' },
     null,
     [],
     { locale: undefined },

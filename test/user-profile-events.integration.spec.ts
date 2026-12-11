@@ -313,6 +313,29 @@ describe('user.profile_updated transactional outbox on real MongoDB', () => {
     });
   });
 
+  it('announces a self rename, and a retry repairs a failed local write', async () => {
+    const { identity } = identityFixture();
+    const handler = new UpdateMyProfileHandler(identity, repository, auth);
+    await handler.execute(new UpdateMyProfileCommand({ locale: 'vi' }, actor));
+    const command = new UpdateMyProfileCommand(
+      { firstName: 'Alicia', lastName: 'Tran' },
+      actor,
+    );
+    const failure = jest
+      .spyOn(repository, 'update')
+      .mockRejectedValueOnce(new Error('storage down'));
+    await expect(handler.execute(command)).rejects.toThrow('storage down');
+    expect(await events()).toHaveLength(1);
+    failure.mockRestore();
+    await handler.execute(command);
+    expect((await events())[1].envelope.data).toEqual({
+      userId: actor.userId,
+      username: 'alice',
+      displayName: 'Alicia Tran',
+      profileVersion: 2,
+    });
+  });
+
   it('emits on seed-admin creation and refreshed names, with an idempotent repeat', async () => {
     const { identity, account } = identityFixture();
     const seeder = new AdminSeeder(identity, repository);

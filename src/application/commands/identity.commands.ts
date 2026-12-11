@@ -2,7 +2,7 @@ import type {
   CreateAccount,
   AccountPatch,
 } from '../../domain/models/user-account';
-import type { ProfilePatch } from '../../domain/models/user';
+import type { MyProfilePatch } from '../../domain/models/user';
 import type { Actor } from '../security/actor';
 
 export class CreateUserCommand {
@@ -35,7 +35,7 @@ export class SendPasswordResetEmailCommand {
 
 export class UpdateMyProfileCommand {
   constructor(
-    readonly input: ProfilePatch,
+    readonly input: MyProfilePatch,
     readonly actor: Actor,
   ) {}
 }

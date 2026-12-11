@@ -156,8 +156,51 @@ describe('commands', () => {
     expect(profiles.findByUserId).not.toHaveBeenCalled();
     expect(result).toEqual(profile);
   });
+  const alice = {
+    userId: 'alice',
+    username: 'alice',
+    firstName: 'Alice',
+    lastName: 'Tran',
+    enabled: true,
+    emailVerified: true,
+  };
+  const rename = () =>
+    new CommandHandlers.UpdateMyProfileHandler(
+      identity,
+      profiles,
+      auth,
+    ).execute(
+      new Commands.UpdateMyProfileCommand(
+        { firstName: ' Alicia ', locale: 'vi' },
+        actor,
+      ),
+    );
+  it('renames the actor in Keycloak, then stores the name Keycloak holds', async () => {
+    identity.get
+      .mockResolvedValueOnce(alice)
+      .mockResolvedValueOnce({ ...alice, firstName: 'Alicia' });
+    await rename();
+    expect(identity.update).toHaveBeenCalledWith('alice', {
+      firstName: 'Alicia',
+      lastName: undefined,
+    });
+    expect(profiles.update).toHaveBeenCalledWith(
+      'alice',
+      { locale: 'vi' },
+      { userId: 'alice', username: 'alice', displayName: 'Alicia Tran' },
+    );
+  });
+  it('writes nothing locally when Keycloak rejects the new name', async () => {
+    identity.get.mockResolvedValue(alice);
+    identity.update.mockRejectedValueOnce(
+      new ApplicationError('VALIDATION_ERROR', 'rejected'),
+    );
+    await expect(rename()).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    expect(profiles.update).not.toHaveBeenCalled();
+  });
   it.each([
     {},
+    { firstName: ' ' },
     { timezone: 'Not/AZone' },
     { locale: 'not_a_locale' },
     { avatarUrl: 'javascript:alert(1)' },
@@ -171,6 +214,7 @@ describe('commands', () => {
       ).execute(new Commands.UpdateMyProfileCommand(input, actor)),
     ).rejects.toMatchObject({ code: 'INVALID_PROFILE' });
     expect(profiles.update).not.toHaveBeenCalled();
+    expect(identity.update).not.toHaveBeenCalled();
   });
   it('rejects disabled accounts before writing', async () => {
     identity.get.mockResolvedValue({

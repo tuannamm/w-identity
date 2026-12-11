@@ -1,12 +1,16 @@
 import { DomainError } from '../errors/domain-error';
-import type { ProfilePatch } from '../models/user';
+import type { MyProfilePatch } from '../models/user';
 
 export const PROFILE_FIELDS = [
   'avatarUrl',
   'phoneNumber',
   'timezone',
   'locale',
-] as const satisfies readonly (keyof ProfilePatch)[];
+  'firstName',
+  'lastName',
+] as const satisfies readonly (keyof MyProfilePatch)[];
+
+export const NO_CONTROL_CHARACTERS = /^\P{Cc}*$/u;
 
 export function assertActiveAccount(account: { enabled: boolean }): void {
   if (!account.enabled)
@@ -18,7 +22,7 @@ function invalid(field: string): never {
 }
 
 /** Applies equally to transport requests and direct use-case calls; does not mutate input. */
-export function validateProfilePatch(patch: ProfilePatch): ProfilePatch {
+export function validateProfilePatch(patch: MyProfilePatch): MyProfilePatch {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch))
     invalid('profile');
   if (!Object.keys(patch).length) {
@@ -27,19 +31,21 @@ export function validateProfilePatch(patch: ProfilePatch): ProfilePatch {
       'At least one profile field is required',
     );
   }
-  const result: ProfilePatch = {};
+  const result: MyProfilePatch = {};
   for (const [key, value] of Object.entries(patch)) {
     if (!(PROFILE_FIELDS as readonly string[]).includes(key)) {
       throw new DomainError('INVALID_PROFILE', 'Unknown input field');
     }
-    const field = key as keyof ProfilePatch;
+    const field = key as keyof MyProfilePatch;
+    const isName = field === 'firstName' || field === 'lastName';
     if (
       typeof value !== 'string' ||
       !value.trim() ||
-      value.length > (field === 'avatarUrl' ? 2048 : 100)
+      value.length > (field === 'avatarUrl' ? 2048 : 100) ||
+      (isName && !NO_CONTROL_CHARACTERS.test(value))
     )
       invalid(field);
-    result[field] = value;
+    result[field] = isName ? value.trim() : value;
   }
   if (result.avatarUrl && !isSafeAvatarUrl(result.avatarUrl))
     invalid('avatarUrl');

@@ -118,10 +118,15 @@ export class UpdateMyProfileHandler {
     this.auth.authenticated(actor);
     const account = await this.identity.get(actor.userId);
     assertActiveAccount(account);
-    return this.profiles.update(
-      actor.userId,
-      validateProfilePatch(input),
-      toDirectoryUser(account),
-    );
+    const { firstName, lastName, ...patch } = validateProfilePatch(input);
+    let named = account;
+    if (firstName !== undefined || lastName !== undefined) {
+      // Same order as UpdateUserHandler: Keycloak first, then copy what it
+      // holds. A failed local write is returned to the caller, and repeating
+      // the request converges both and emits user.profile_updated.
+      await this.identity.update(actor.userId, { firstName, lastName });
+      named = await this.identity.get(actor.userId);
+    }
+    return this.profiles.update(actor.userId, patch, toDirectoryUser(named));
   }
 }

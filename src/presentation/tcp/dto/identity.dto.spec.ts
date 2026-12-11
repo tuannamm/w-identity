@@ -147,7 +147,16 @@ describe('TCP flat input DTO validation', () => {
           statusCode: 400,
           code: 'VALIDATION_ERROR',
           message: 'At least one field is required',
-          details: { fields: ['avatarUrl', 'locale', 'phoneNumber', 'timezone'] },
+          details: {
+            fields: [
+              'avatarUrl',
+              'firstName',
+              'lastName',
+              'locale',
+              'phoneNumber',
+              'timezone',
+            ],
+          },
         });
       }
     }
@@ -218,6 +227,9 @@ describe('TCP flat input DTO validation', () => {
     [UpdateUserInput, { id: 'u1', firstName: '   ' }],
     [UpdateUserInput, { id: 'u1', username: 'other', email: 'a@b.c' }],
     [UpdateMyProfileInput, { userId: 'victim', locale: 'vi' }],
+    [UpdateMyProfileInput, { firstName: ' ' }],
+    [UpdateMyProfileInput, { lastName: 'a'.repeat(101) }],
+    [UpdateMyProfileInput, { firstName: 'A\u0007n' }],
     [UpdateMyProfileInput, { avatarUrl: 'javascript:alert(1)' }],
     [UpdateMyProfileInput, { timezone: 'Not/AZone' }],
     [UpdateMyProfileInput, { avatarUrl: 'https://user:pass@example.com' }],
