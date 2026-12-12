@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { createTestIndexes } from '@lib-infrastructure/jest-preset/test-infra';
 import { profileEventImports } from './profile-events.fixture';
+import { IDENTITY_TEST_INDEXES } from './index-specs';
 const { Module } = require('@nestjs/common');
 const { NestFactory } = require('@nestjs/core');
 const {
@@ -36,6 +38,7 @@ export async function verifyMongoRepository() {
       abortOnError: false,
     });
     const connection = app.get(getDatabaseConnectionToken());
+    await createTestIndexes(connection, IDENTITY_TEST_INDEXES);
     const repository = app.get(UserRepository);
     try {
       const profiles = await Promise.all(

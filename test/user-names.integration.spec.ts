@@ -6,7 +6,9 @@ import {
   getDatabaseConnectionToken,
 } from '@lib-infrastructure/database';
 import { UserRepository } from '../src/infrastructure/persistence/mongoose/user/user.repository';
+import { createTestIndexes } from '@lib-infrastructure/jest-preset/test-infra';
 import { profileEventImports } from './profile-events.fixture';
+import { IDENTITY_TEST_INDEXES } from './index-specs';
 
 describe('users names on Mongo rs0', () => {
   let app;
@@ -31,6 +33,7 @@ describe('users names on Mongo rs0', () => {
       abortOnError: false,
     });
     connection = app.get(getDatabaseConnectionToken());
+    await createTestIndexes(connection, IDENTITY_TEST_INDEXES);
     repository = app.get(UserRepository);
     model = connection.models.users;
     users = connection.collection('users');

@@ -15,13 +15,12 @@ export interface ProfileRecord extends ProfilePatch {
 
 @Entity({
   collection: 'users',
-  autoIndex: true,
   timestamps: true,
   versionKey: false,
   bufferCommands: false,
 })
 export class UserPersistenceEntity implements ProfileRecord {
-  @Field({ type: String, required: true, unique: true })
+  @Field({ type: String, required: true })
   keycloakUserId!: string;
 
   @Field({ type: String, required: true })
