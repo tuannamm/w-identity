@@ -13,7 +13,6 @@ import { CreateUserInput } from './dto/create-user.input';
 import { GetUserInput } from './dto/get-user.input';
 import { ListDirectoryInput } from './dto/list-directory.input';
 import { ListUsersInput } from './dto/list-users.input';
-import { SendPasswordResetInput } from './dto/send-password-reset.input';
 import { SetUserStatusInput } from './dto/set-user-status.input';
 import { UpdateMyProfileInput } from './dto/update-my-profile.input';
 import { UpdateUserInput } from './dto/update-user.input';
@@ -166,20 +165,20 @@ export class IdentityController {
     );
   }
 
-  @MessagePattern('identity.users.sendPasswordReset')
+  @MessagePattern('identity.users.resetPassword')
   reset(
-    @Payload() input: SendPasswordResetInput,
+    @Payload() input: GetUserInput,
     @CurrentActor() actor: GatewayActor,
     @RequestId() requestId?: string,
   ) {
     return this.run(
-      'identity.users.sendPasswordReset',
+      'identity.users.resetPassword',
       actor,
       requestId,
       input.id,
       () =>
         this.commands.execute(
-          new Commands.SendPasswordResetEmailCommand(
+          new Commands.ResetPasswordCommand(
             { userId: input.id },
             toActor(actor),
           ),

@@ -147,9 +147,9 @@ describe('IdentityController TCP contract', () => {
     expect(statusCmd).toBeInstanceOf(Commands.SetUserStatusCommand);
     expect(statusCmd.input).toEqual({ userId: 'u-1', enabled: false });
 
-    await send('identity.users.sendPasswordReset', { ...auth, id: 'u-1' });
-    const resetCmd = executeCommand.mock.calls[3][0] as Commands.SendPasswordResetEmailCommand;
-    expect(resetCmd).toBeInstanceOf(Commands.SendPasswordResetEmailCommand);
+    await send('identity.users.resetPassword', { ...auth, id: 'u-1' });
+    const resetCmd = executeCommand.mock.calls[3][0] as Commands.ResetPasswordCommand;
+    expect(resetCmd).toBeInstanceOf(Commands.ResetPasswordCommand);
     expect(resetCmd.input).toEqual({ userId: 'u-1' });
 
     await send('identity.me.get', { ...auth, idempotencyKey: 'idem-me' });

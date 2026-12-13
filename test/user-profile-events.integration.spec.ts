@@ -246,7 +246,7 @@ describe('user.profile_updated transactional outbox on real MongoDB', () => {
     await new CreateUserHandler(
       identity,
       auth,
-      'temporary',
+      () => 'temporary',
       repository,
     ).execute(
       new CreateUserCommand(
@@ -379,7 +379,7 @@ describe('user.profile_updated transactional outbox on real MongoDB', () => {
           ? new CreateUserHandler(
               identity,
               auth,
-              'temporary',
+              () => 'temporary',
               repository,
             ).execute(
               new CreateUserCommand(

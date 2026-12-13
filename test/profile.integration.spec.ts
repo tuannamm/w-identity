@@ -1,3 +1,7 @@
+import {
+  OUTBOX_COLLECTION,
+  OutboxRelayService,
+} from '@lib-infrastructure/events';
 import { test } from '@jest/globals';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -24,7 +28,6 @@ const {
   IdentityCqrsHandlers,
 } = require('../src/presentation/cqrs/identity.handlers.ts');
 const {
-  DEFAULT_USER_PASSWORD,
   IDENTITY_PROVIDER,
   USER_REPOSITORY,
 } = require('../src/bootstrap/tokens.ts');
@@ -37,7 +40,15 @@ const Queries = require('../src/application/queries/identity.queries.ts');
 test('profile policy over TCP and MongoDB', async () => {
   const issuer = 'profile-test-issuer';
   let enabled = true;
+  let credential;
+  let loggedOut;
   const identity = {
+    setTemporaryPassword: async (id, value) => {
+      credential = { id, value };
+    },
+    logout: async (id) => {
+      loggedOut = id;
+    },
     get: async (userId) => ({
       userId,
       username: userId,
@@ -62,7 +73,6 @@ test('profile policy over TCP and MongoDB', async () => {
       IdentityTcpModule,
     ],
     providers: [
-      { provide: DEFAULT_USER_PASSWORD, useValue: 'test-default-password' },
       { provide: IDENTITY_PROVIDER, useValue: identity },
       { provide: USER_REPOSITORY, useExisting: UserRepository },
       {
@@ -102,7 +112,32 @@ test('profile policy over TCP and MongoDB', async () => {
         .pipe(timeout(5000)),
     );
   try {
+    process.env.RABBITMQ_URI = process.env.IDENTITY_TEST_RABBITMQ_URI;
     await app.listen();
+    const reset = await send(
+      'identity.users.resetPassword',
+      { id: 'bob' },
+      'admin',
+    );
+    assert.equal(reset.userId, 'bob');
+    assert.equal(reset.sessionsRevoked, true);
+    assert.equal(reset.temporaryPassword.length, 12);
+    assert.deepEqual(credential, { id: 'bob', value: reset.temporaryPassword });
+    assert.equal(loggedOut, 'bob');
+    const row = await connection
+      .collection(OUTBOX_COLLECTION)
+      .findOne({ routingKey: 'user.password_reset' });
+    assert.deepEqual(row.envelope.data, { userId: 'bob' });
+    assert.equal(row.envelope.version, 1);
+    assert.equal(row.envelope.actor.id, 'admin');
+    assert.equal(row.envelope.activity.target.id, 'bob');
+    assert.ok(!JSON.stringify(row).includes(reset.temporaryPassword));
+    await app.get(OutboxRelayService).processBatch();
+    assert.equal(
+      (await connection.collection(OUTBOX_COLLECTION).findOne({ _id: row._id }))
+        .status,
+      'published',
+    );
     const actor = { userId: 'alice', issuer: 'untrusted-issuer' };
     // Every registered adapter must be dispatchable and reject unauthenticated management.
     const blockedCommands = [
@@ -115,7 +150,7 @@ test('profile policy over TCP and MongoDB', async () => {
         { userId: 'alice', enabled: false },
         actor,
       ),
-      new Commands.SendPasswordResetEmailCommand({ userId: 'alice' }, actor),
+      new Commands.ResetPasswordCommand({ userId: 'alice' }, actor),
     ];
     for (const command of blockedCommands) {
       await assert.rejects(
@@ -211,6 +246,7 @@ test('profile policy over TCP and MongoDB', async () => {
       'PASS CQRS/TCP/MongoDB: all command/query adapters dispatch, queries do not create profiles, commands persist updates, safe 400/403 errors',
     );
   } finally {
+    process.env.RABBITMQ_URI = '';
     client.close();
     try {
       await connection.dropDatabase();

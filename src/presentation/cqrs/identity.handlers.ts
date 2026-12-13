@@ -1,3 +1,4 @@
+import { temporaryPassword } from '../../infrastructure/temporary-password';
 import { Inject, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { CommandHandler, QueryHandler } from '@nestjs/cqrs';
@@ -8,11 +9,7 @@ import * as QueryHandlers from '../../application/queries/identity-query.handler
 import type { IdentityProviderPort } from '../../application/ports/identity-provider.port';
 import type { UserRepositoryPort } from '../../application/ports/user-repository.port';
 import { AuthorizationPolicy } from '../../application/security/authorization.policy';
-import {
-  DEFAULT_USER_PASSWORD,
-  IDENTITY_PROVIDER,
-  USER_REPOSITORY,
-} from '../../bootstrap/tokens';
+import { IDENTITY_PROVIDER, USER_REPOSITORY } from '../../bootstrap/tokens';
 
 // Nest adapters only register and inject the pure Application handlers.
 
@@ -21,10 +18,9 @@ export class NestCreateUserHandler extends CommandHandlers.CreateUserHandler {
   constructor(
     @Inject(IDENTITY_PROVIDER) identity: IdentityProviderPort,
     auth: AuthorizationPolicy,
-    @Inject(DEFAULT_USER_PASSWORD) defaultPassword: string,
     @Inject(USER_REPOSITORY) profiles: UserRepositoryPort,
   ) {
-    super(identity, auth, defaultPassword, profiles);
+    super(identity, auth, temporaryPassword, profiles);
   }
 }
 
@@ -52,15 +48,16 @@ export class NestSetUserStatusHandler
   }
 }
 
-@CommandHandler(Commands.SendPasswordResetEmailCommand)
-export class NestSendPasswordResetEmailHandler
-  extends CommandHandlers.SendPasswordResetEmailHandler
+@CommandHandler(Commands.ResetPasswordCommand)
+export class NestResetPasswordHandler
+  extends CommandHandlers.ResetPasswordHandler
 {
   constructor(
     @Inject(IDENTITY_PROVIDER) identity: IdentityProviderPort,
     auth: AuthorizationPolicy,
+    @Inject(USER_REPOSITORY) profiles: UserRepositoryPort,
   ) {
-    super(identity, auth);
+    super(identity, auth, temporaryPassword, profiles);
   }
 }
 
@@ -147,7 +144,7 @@ export const IdentityCqrsHandlers = [
   NestCreateUserHandler,
   NestUpdateUserHandler,
   NestSetUserStatusHandler,
-  NestSendPasswordResetEmailHandler,
+  NestResetPasswordHandler,
   NestUpdateMyProfileHandler,
   NestListUsersHandler,
   NestListDirectoryHandler,

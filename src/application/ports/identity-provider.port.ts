@@ -24,5 +24,4 @@ export interface IdentityProviderPort {
   logout(userId: string): Promise<void>;
   /** Sets a password that Keycloak forces the user to change at first login. */
   setTemporaryPassword(userId: string, password: string): Promise<void>;
-  sendPasswordReset(userId: string): Promise<void>;
 }

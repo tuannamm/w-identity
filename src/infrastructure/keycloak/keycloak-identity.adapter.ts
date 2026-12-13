@@ -221,9 +221,4 @@ export class KeycloakIdentityAdapter implements IdentityProviderPort {
       temporary: true,
     });
   }
-  async sendPasswordReset(id: string) {
-    await this.command(`${this.userPath(id)}/execute-actions-email`, 'PUT', [
-      'UPDATE_PASSWORD',
-    ]);
-  }
 }

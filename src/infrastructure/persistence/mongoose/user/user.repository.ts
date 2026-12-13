@@ -18,6 +18,7 @@ import {
 } from '../../../../domain/models/user-account';
 import {
   UserCreatedEvent,
+  UserPasswordResetEvent,
   UserStatusChangedEvent,
 } from '../../../events/user-status.events';
 import {
@@ -161,6 +162,11 @@ export class UserRepository
         this.eventBus.publish(
           new UserCreatedEvent({ userId, status, entityVersion: 1 }),
         );
+    });
+  }
+  async recordPasswordReset(userId: string): Promise<void> {
+    await this.uow.run(async () => {
+      this.eventBus.publish(new UserPasswordResetEvent({ userId }));
     });
   }
   async recordStatus(

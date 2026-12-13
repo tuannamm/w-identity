@@ -13,17 +13,14 @@ import { EventPublishModule } from '@lib-infrastructure/events';
 import { UserProfileUpdatedEvent } from './infrastructure/events/user-profile-updated.event';
 import {
   UserCreatedEvent,
+  UserPasswordResetEvent,
   UserStatusChangedEvent,
 } from './infrastructure/events/user-status.events';
 import {
   KeycloakModule,
   KeycloakHttpClient,
 } from '@lib-infrastructure/keycloak';
-import {
-  DEFAULT_USER_PASSWORD,
-  IDENTITY_PROVIDER,
-  USER_REPOSITORY,
-} from './bootstrap/tokens';
+import { IDENTITY_PROVIDER, USER_REPOSITORY } from './bootstrap/tokens';
 import { UserRepository } from './infrastructure/persistence/mongoose/user/user.repository';
 import { KeycloakIdentityAdapter } from './infrastructure/keycloak/keycloak-identity.adapter';
 import { AuthorizationPolicy } from './application/security/authorization.policy';
@@ -54,6 +51,7 @@ const rabbitMQ = RabbitMQModule.forRootAsync({
     EventPublishModule.forFeature([
       UserProfileUpdatedEvent,
       UserCreatedEvent,
+      UserPasswordResetEvent,
       UserStatusChangedEvent,
     ]),
     ServiceDiscoveryModule.forRoot(),
@@ -77,14 +75,6 @@ const rabbitMQ = RabbitMQModule.forRootAsync({
     }),
   ],
   providers: [
-    {
-      provide: DEFAULT_USER_PASSWORD,
-      inject: [ConfigService],
-      // Dev default. Keycloak makes it temporary, but anyone who knows it can
-      // log in before the user does: override it outside development.
-      useFactory: (config: ConfigService) =>
-        config.get<string>('DEFAULT_USER_PASSWORD') || '123',
-    },
     {
       provide: USER_REPOSITORY,
       useExisting: UserRepository,

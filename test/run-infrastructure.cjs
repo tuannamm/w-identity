@@ -31,13 +31,14 @@ async function wait(check, label) {
     const infra = await acquireTestInfra({
       project: 'w-identity',
       suite: 'integration',
-      services: ['mongo'],
+      services: ['mongo', 'rabbitmq'],
     });
     try {
       const uri = infra.mongo.baseUri;
       Object.assign(env, {
         SERVICE_NAME: 'w-identity',
         RABBITMQ_URI: '',
+        IDENTITY_TEST_RABBITMQ_URI: infra.rabbitmq.uri,
         IDENTITY_TEST_MONGO_URI: uri,
         AUTHORIZATION_TEST_MONGO_URI: uri,
         W1_MONGO_URI: infra.mongo.databaseUri('w1'),

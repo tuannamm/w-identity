@@ -3,6 +3,7 @@ import { EventPublishModule } from '@lib-infrastructure/events';
 import { UserProfileUpdatedEvent } from '../src/infrastructure/events/user-profile-updated.event';
 import {
   UserCreatedEvent,
+  UserPasswordResetEvent,
   UserStatusChangedEvent,
 } from '../src/infrastructure/events/user-status.events';
 
@@ -13,6 +14,7 @@ export const profileEventImports = [
   EventPublishModule.forFeature([
     UserProfileUpdatedEvent,
     UserCreatedEvent,
+    UserPasswordResetEvent,
     UserStatusChangedEvent,
   ]),
 ];

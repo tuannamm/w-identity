@@ -26,7 +26,13 @@ export class SetUserStatusCommand {
   ) {}
 }
 
-export class SendPasswordResetEmailCommand {
+export interface ResetPasswordResult {
+  userId: string;
+  temporaryPassword: string;
+  sessionsRevoked: boolean;
+}
+
+export class ResetPasswordCommand {
   constructor(
     readonly input: { userId: string },
     readonly actor: Actor,

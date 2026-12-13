@@ -26,6 +26,7 @@ import {
 import { UserProfileUpdatedEvent } from './infrastructure/events/user-profile-updated.event';
 import {
   UserCreatedEvent,
+  UserPasswordResetEvent,
   UserStatusChangedEvent,
 } from './infrastructure/events/user-status.events';
 import { IDENTITY_PROVIDER, USER_REPOSITORY } from './bootstrap/tokens';
@@ -88,6 +89,7 @@ export async function createSeedAdminModule(
         EventPublishModule.forFeature([
           UserProfileUpdatedEvent,
           UserCreatedEvent,
+          UserPasswordResetEvent,
           UserStatusChangedEvent,
         ]),
       ],

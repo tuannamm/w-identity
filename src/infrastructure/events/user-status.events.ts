@@ -29,3 +29,18 @@ export class UserCreatedEvent extends BaseEvent<UserCreatedData> {}
   data: UserStatusChangedData,
 })
 export class UserStatusChangedEvent extends BaseEvent<UserStatusChangedData> {}
+
+export class UserPasswordResetData {
+  @IsString() @IsNotEmpty() userId!: string;
+}
+
+@IntegrationEvent({
+  type: 'user',
+  action: 'password_reset',
+  version: 1,
+  data: UserPasswordResetData,
+  activity: ({ userId }: UserPasswordResetData) => ({
+    target: { type: 'user', id: userId, label: userId },
+  }),
+})
+export class UserPasswordResetEvent extends BaseEvent<UserPasswordResetData> {}

@@ -41,7 +41,6 @@ beforeEach(() => {
     update: jest.fn(),
     setEnabled: jest.fn(),
     logout: jest.fn(),
-    sendPasswordReset: jest.fn(),
     findByUsername: jest.fn(),
     setTemporaryPassword: jest.fn(),
   };
@@ -59,6 +58,7 @@ beforeEach(() => {
       >()
       .mockResolvedValue(profile),
     recordCreated: jest.fn(),
+    recordPasswordReset: jest.fn(),
     recordStatus: jest.fn(),
   };
 });
@@ -253,7 +253,7 @@ describe('commands', () => {
         new CommandHandlers.CreateUserHandler(
           identity,
           auth,
-          '123',
+          () => '123',
           profiles,
         ).execute(
           new Commands.CreateUserCommand(
@@ -280,14 +280,13 @@ describe('commands', () => {
           ),
         ),
       () =>
-        new CommandHandlers.SendPasswordResetEmailHandler(
+        new CommandHandlers.ResetPasswordHandler(
           identity,
           auth,
+          () => 'temp',
+          profiles,
         ).execute(
-          new Commands.SendPasswordResetEmailCommand(
-            { userId: 'alice' },
-            stranger,
-          ),
+          new Commands.ResetPasswordCommand({ userId: 'alice' }, stranger),
         ),
       () =>
         new QueryHandlers.GetUserHandler(identity, profiles, auth).execute(
@@ -335,7 +334,7 @@ describe('commands', () => {
   });
 });
 
-describe('CreateUser default password', () => {
+describe('CreateUser temporary password', () => {
   const input = { username: 'bob', email: 'bob@test.dev' };
   const created = {
     userId: 'kc-bob',
@@ -347,14 +346,14 @@ describe('CreateUser default password', () => {
     jest.spyOn(auth, 'management').mockImplementation(() => undefined);
     identity.create.mockResolvedValue(created);
   });
-  it('sets the default password after creating the account', async () => {
+  it('sets the temporary password after creating the account', async () => {
     const result = await new CommandHandlers.CreateUserHandler(
       identity,
       auth,
-      '123',
+      () => '123',
       profiles,
     ).execute(new Commands.CreateUserCommand(input, actor));
-    expect(result).toBe(created);
+    expect(result).toEqual({ ...created, temporaryPassword: '123' });
     expect(identity.setTemporaryPassword).toHaveBeenCalledWith('kc-bob', '123');
     expect(identity.create.mock.invocationCallOrder[0]).toBeLessThan(
       identity.setTemporaryPassword.mock.invocationCallOrder[0],
@@ -370,7 +369,7 @@ describe('CreateUser default password', () => {
     const error = await new CommandHandlers.CreateUserHandler(
       identity,
       auth,
-      '123',
+      () => '123',
       profiles,
     )
       .execute(new Commands.CreateUserCommand(input, actor))
@@ -390,7 +389,7 @@ describe('CreateUser default password', () => {
       new CommandHandlers.CreateUserHandler(
         identity,
         auth,
-        '123',
+        () => '123',
         profiles,
       ).execute(new Commands.CreateUserCommand(input, actor)),
     ).rejects.toMatchObject({ code: 'ACCOUNT_CONFLICT' });
@@ -421,7 +420,7 @@ describe('persisted account names', () => {
     const result = await new CommandHandlers.CreateUserHandler(
       identity,
       auth,
-      '123',
+      () => '123',
       profiles,
     ).execute(
       new Commands.CreateUserCommand(
@@ -429,7 +428,7 @@ describe('persisted account names', () => {
         actor,
       ),
     );
-    expect(result).toBe(account);
+    expect(result).toEqual({ ...account, temporaryPassword: '123' });
     expect(profiles.recordCreated).toHaveBeenCalledWith('alice', true, names);
   });
   it('persists names even when setting the password fails', async () => {
@@ -440,7 +439,7 @@ describe('persisted account names', () => {
       new CommandHandlers.CreateUserHandler(
         identity,
         auth,
-        '123',
+        () => '123',
         profiles,
       ).execute(
         new Commands.CreateUserCommand(
@@ -457,7 +456,7 @@ describe('persisted account names', () => {
       new CommandHandlers.CreateUserHandler(
         identity,
         auth,
-        '123',
+        () => '123',
         profiles,
       ).execute(
         new Commands.CreateUserCommand(
@@ -558,5 +557,53 @@ describe('countByStatus', () => {
       handler().execute(new Queries.CountUsersByStatusQuery('alice')),
     ).rejects.toMatchObject({ code: 'FORBIDDEN' });
     expect(identity.count).not.toHaveBeenCalled();
+  });
+});
+
+describe('ResetPassword', () => {
+  const command = new Commands.ResetPasswordCommand({ userId: 'bob' }, actor);
+  const reset = () =>
+    new CommandHandlers.ResetPasswordHandler(
+      identity,
+      auth,
+      () => 'secret',
+      profiles,
+    ).execute(command);
+
+  it('stops before logout and publication if the credential fails', async () => {
+    identity.setTemporaryPassword.mockRejectedValue(
+      new ApplicationError('DEPENDENCY_UNAVAILABLE', 'Unavailable'),
+    );
+    await expect(reset()).rejects.toMatchObject({
+      code: 'DEPENDENCY_UNAVAILABLE',
+    });
+    expect(identity.logout).not.toHaveBeenCalled();
+    expect(profiles.recordPasswordReset).not.toHaveBeenCalled();
+  });
+
+  it('reports logout failure without losing the password or leaking the provider error', async () => {
+    const log = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    try {
+      identity.logout.mockRejectedValue(new Error('secret'));
+      await expect(reset()).resolves.toEqual({
+        userId: 'bob',
+        temporaryPassword: 'secret',
+        sessionsRevoked: false,
+      });
+      expect(log.mock.calls).toEqual([
+        ['PASSWORD_RESET_LOGOUT_FAILED', { userId: 'bob' }],
+      ]);
+      expect(profiles.recordPasswordReset).toHaveBeenCalledWith('bob');
+      expect(
+        identity.setTemporaryPassword.mock.invocationCallOrder[0],
+      ).toBeLessThan(identity.logout.mock.invocationCallOrder[0]);
+      expect(identity.logout.mock.invocationCallOrder[0]).toBeLessThan(
+        profiles.recordPasswordReset.mock.invocationCallOrder[0],
+      );
+    } finally {
+      log.mockRestore();
+    }
   });
 });

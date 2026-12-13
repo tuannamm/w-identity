@@ -11,7 +11,8 @@ import {
   CreateUserCommand,
   UpdateUserCommand,
   SetUserStatusCommand,
-  SendPasswordResetEmailCommand,
+  ResetPasswordCommand,
+  type ResetPasswordResult,
   UpdateMyProfileCommand,
 } from './identity.commands';
 
@@ -20,23 +21,24 @@ export class CreateUserHandler {
     private readonly identity: IdentityProviderPort,
     private readonly auth: AuthorizationPolicy,
     /** Temporary: Keycloak forces the user to change it at first login. */
-    private readonly defaultPassword: string,
+    private readonly generatePassword: () => string,
     private readonly profiles: UserRepositoryPort,
   ) {}
   async execute(request: CreateUserCommand) {
     const { input, actor } = request;
     this.auth.management(actor);
+    const temporaryPassword = this.generatePassword();
     const account = await this.identity.create(input);
     try {
       await this.identity.setTemporaryPassword(
         account.userId,
-        this.defaultPassword,
+        temporaryPassword,
       );
     } catch {
       // The account exists but cannot log in yet; tell the caller which one.
       throw new ApplicationError(
         'ACCOUNT_CREATED_PASSWORD_FAILED',
-        'Account created; default password could not be set',
+        'Account created; temporary password could not be set',
         { userId: account.userId },
       );
     } finally {
@@ -47,7 +49,7 @@ export class CreateUserHandler {
         toDirectoryUser(account),
       );
     }
-    return account;
+    return { ...account, temporaryPassword };
   }
 }
 export class UpdateUserHandler {
@@ -96,15 +98,28 @@ export class SetUserStatusHandler {
     }
   }
 }
-export class SendPasswordResetEmailHandler {
+export class ResetPasswordHandler {
   constructor(
     private readonly identity: IdentityProviderPort,
     private readonly auth: AuthorizationPolicy,
+    private readonly generatePassword: () => string,
+    private readonly profiles: UserRepositoryPort,
   ) {}
-  async execute(request: SendPasswordResetEmailCommand) {
+  async execute(request: ResetPasswordCommand): Promise<ResetPasswordResult> {
     const { input, actor } = request;
     this.auth.management(actor);
-    await this.identity.sendPasswordReset(input.userId);
+    const { userId } = input;
+    const temporaryPassword = this.generatePassword();
+    await this.identity.setTemporaryPassword(userId, temporaryPassword);
+    let sessionsRevoked = true;
+    try {
+      await this.identity.logout(userId);
+    } catch {
+      sessionsRevoked = false;
+      console.error('PASSWORD_RESET_LOGOUT_FAILED', { userId });
+    }
+    await this.profiles.recordPasswordReset(userId);
+    return { userId, temporaryPassword, sessionsRevoked };
   }
 }
 export class UpdateMyProfileHandler {

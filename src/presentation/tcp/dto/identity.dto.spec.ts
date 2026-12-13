@@ -5,7 +5,6 @@ import { CreateUserInput } from './create-user.input';
 import { GetUserInput } from './get-user.input';
 import { ListDirectoryInput } from './list-directory.input';
 import { ListUsersInput } from './list-users.input';
-import { SendPasswordResetInput } from './send-password-reset.input';
 import { SetUserStatusInput } from './set-user-status.input';
 import { UpdateMyProfileInput } from './update-my-profile.input';
 import { UpdateUserInput } from './update-user.input';
@@ -39,9 +38,6 @@ describe('TCP flat input DTO validation', () => {
     }).toEqual({ id: 'u1', enabled: false });
     expect({
       ...parseGatewayInput(GetUserInput, { id: 'abc' }),
-    }).toEqual({ id: 'abc' });
-    expect({
-      ...parseGatewayInput(SendPasswordResetInput, { id: 'abc' }),
     }).toEqual({ id: 'abc' });
     expect({
       ...parseGatewayInput(ListUsersInput, {}),
@@ -254,8 +250,6 @@ describe('TCP flat input DTO validation', () => {
     [GetUserInput, { id: '' }],
     [GetUserInput, { id: 'a'.repeat(129) }],
     [GetUserInput, { params: { id: 'u1' } }],
-    [SendPasswordResetInput, { id: '   ' }],
-    [SendPasswordResetInput, { id: 'u1', extra: 1 }],
     [ListUsersInput, { offset: '-1' }],
     [ListUsersInput, { offset: '99999999999999999999999' }],
     [ListUsersInput, { limit: '0' }],

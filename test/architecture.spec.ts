@@ -23,7 +23,6 @@ import { CreateUserInput } from '../src/presentation/tcp/dto/create-user.input';
 import { GetUserInput } from '../src/presentation/tcp/dto/get-user.input';
 import { ListDirectoryInput } from '../src/presentation/tcp/dto/list-directory.input';
 import { ListUsersInput } from '../src/presentation/tcp/dto/list-users.input';
-import { SendPasswordResetInput } from '../src/presentation/tcp/dto/send-password-reset.input';
 import { SetUserStatusInput } from '../src/presentation/tcp/dto/set-user-status.input';
 import { UpdateMyProfileInput } from '../src/presentation/tcp/dto/update-my-profile.input';
 import { UpdateUserInput } from '../src/presentation/tcp/dto/update-user.input';
@@ -134,7 +133,6 @@ describe('gateway-rpc presentation boundary and handler coverage', () => {
     GetUserInput,
     UpdateUserInput,
     SetUserStatusInput,
-    SendPasswordResetInput,
     UpdateMyProfileInput,
   ];
 
@@ -187,7 +185,7 @@ describe('gateway-rpc presentation boundary and handler coverage', () => {
       'identity.users.get': GetUserInput,
       'identity.users.update': UpdateUserInput,
       'identity.users.setStatus': SetUserStatusInput,
-      'identity.users.sendPasswordReset': SendPasswordResetInput,
+      'identity.users.resetPassword': GetUserInput,
       'identity.me.updateProfile': UpdateMyProfileInput,
     };
     const expectedNoInputs = [
@@ -260,7 +258,6 @@ describe('gateway-rpc presentation boundary and handler coverage', () => {
       'get-user.input.ts',
       'list-directory.input.ts',
       'list-users.input.ts',
-      'send-password-reset.input.ts',
       'set-user-status.input.ts',
       'update-my-profile.input.ts',
       'update-user.input.ts',
