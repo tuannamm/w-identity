@@ -184,7 +184,11 @@ export class UserRepository
         .exec();
       const status = statusOf(enabled);
       const previousStatus = stored?.status ?? statusOf(wasEnabled);
-      if (previousStatus === status) return;
+      if (previousStatus === status) {
+        if (stored?.status === undefined)
+          await this.writeStatus(userId, { status: { $exists: false } }, status);
+        return;
+      }
       // Same snapshot as the read: a concurrent change aborts and retries.
       const entityVersion = await this.writeStatus(userId, {}, status);
       if (entityVersion)

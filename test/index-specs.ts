@@ -6,12 +6,17 @@ import type { TestIndexSpec } from '@lib-infrastructure/jest-preset/test-infra';
  */
 export const IDENTITY_TEST_INDEXES: readonly TestIndexSpec[] = [
   {
+    collection: 'operation_receipts',
+    keys: { createdAt: 1 },
+    options: { name: 'operation_receipts_createdAt' },
+  },
+  {
     collection: 'users',
     keys: {
-      keycloakUserId: 1
+      keycloakUserId: 1,
     },
     options: {
-      unique: true
-    }
-  }
+      unique: true,
+    },
+  },
 ];

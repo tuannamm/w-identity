@@ -78,7 +78,13 @@ export class AdminSeeder {
           toDirectoryUser(account),
         );
       }
-    } else await this.profiles.update(userId, {}, toDirectoryUser(account));
+    } else
+      await this.profiles.recordStatus(
+        userId,
+        account.enabled,
+        account.enabled,
+        toDirectoryUser(account),
+      );
     return { userId, created: !existing };
   }
 }

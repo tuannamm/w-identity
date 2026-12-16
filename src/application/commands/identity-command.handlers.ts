@@ -1,3 +1,4 @@
+import type { UserAccount } from '../../domain/models/user-account';
 import { ApplicationError } from '../errors/application-error';
 import type { IdentityProviderPort } from '../ports/identity-provider.port';
 import { AuthorizationPolicy } from '../security/authorization.policy';
@@ -75,28 +76,51 @@ export class SetUserStatusHandler {
   async execute(request: SetUserStatusCommand) {
     const { input, actor } = request;
     this.auth.management(actor);
-    const account = await this.identity.get(input.userId);
-    await this.identity.setEnabled(input.userId, input.enabled);
-    // shortcut: Keycloak and this record are not one transaction; a failure or
-    // race in between is healed by the countByStatus reconciliation.
-    await this.profiles.recordStatus(
+    await setUserStatus(
+      this.identity,
+      this.profiles,
       input.userId,
       input.enabled,
-      account.enabled,
-      toDirectoryUser(account),
     );
-    if (!input.enabled) {
-      try {
-        await this.identity.logout(input.userId);
-      } catch {
-        throw new ApplicationError(
-          'ACCOUNT_DISABLED_SESSION_FAILED',
-          'Account disabled; session termination failed',
-          { userId: input.userId },
-        );
-      }
+  }
+}
+export async function setUserStatus(
+  identity: IdentityProviderPort,
+  profiles: UserRepositoryPort,
+  userId: string,
+  enabled: boolean,
+  original?: UserAccount,
+  wasEnabled?: boolean,
+  beforeKeycloak?: () => Promise<void>,
+) {
+  if (!original) await beforeKeycloak?.();
+  const account = original ?? (await identity.get(userId));
+  if (account.enabled !== enabled) {
+    await beforeKeycloak?.();
+    // shortcut: leases assume Keycloak's 300 s default and must rise with it; pauses or later writes can outlive cancellation, upgrade to Keycloak-side fencing when strict ordering is required.
+    await identity.setEnabled(userId, enabled);
+  }
+  // shortcut: Keycloak and this record are not one transaction; a failure or
+  // race in between is healed by the countByStatus reconciliation.
+  await profiles.recordStatus(
+    userId,
+    enabled,
+    wasEnabled ?? account.enabled,
+    toDirectoryUser(account),
+  );
+  if (!enabled) {
+    await beforeKeycloak?.();
+    try {
+      await identity.logout(userId);
+    } catch {
+      throw new ApplicationError(
+        'ACCOUNT_DISABLED_SESSION_FAILED',
+        'Account disabled; session termination failed',
+        { userId },
+      );
     }
   }
+  return account;
 }
 export class ResetPasswordHandler {
   constructor(

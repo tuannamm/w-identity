@@ -1,3 +1,5 @@
+import { StatusBackfill } from './infrastructure/status-backfill';
+import { OperationReceiptsModule } from './infrastructure/operation-receipts';
 import { CqrsModule } from '@nestjs/cqrs';
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
@@ -9,7 +11,15 @@ import {
 } from '@lib-infrastructure/database';
 import { HealthModule, ServiceDiscoveryModule } from '@lib-infrastructure/core';
 import { RabbitMQModule, RabbitMQService } from '@lib-infrastructure/rabbitmq';
-import { EventPublishModule } from '@lib-infrastructure/events';
+import {
+  EventConsumeModule,
+  EventPublishModule,
+} from '@lib-infrastructure/events';
+import { UserStatusCommandsController } from './presentation/commands/user-status.controller';
+import {
+  DisableUserResultEvent,
+  EnableUserResultEvent,
+} from './infrastructure/events/user-status-result.events';
 import { UserProfileUpdatedEvent } from './infrastructure/events/user-profile-updated.event';
 import {
   UserCreatedEvent,
@@ -36,6 +46,7 @@ const rabbitMQ = RabbitMQModule.forRootAsync({
 });
 @Module({
   imports: [
+    OperationReceiptsModule,
     CqrsModule.forRoot(),
     ConfigModule.forRoot({
       isGlobal: true,
@@ -53,7 +64,10 @@ const rabbitMQ = RabbitMQModule.forRootAsync({
       UserCreatedEvent,
       UserPasswordResetEvent,
       UserStatusChangedEvent,
+      DisableUserResultEvent,
+      EnableUserResultEvent,
     ]),
+    EventConsumeModule.forRoot(),
     ServiceDiscoveryModule.forRoot(),
     IdentityTcpModule,
     HealthModule.forRootAsync({
@@ -74,7 +88,9 @@ const rabbitMQ = RabbitMQModule.forRootAsync({
       }),
     }),
   ],
+  controllers: [UserStatusCommandsController],
   providers: [
+    StatusBackfill,
     {
       provide: USER_REPOSITORY,
       useExisting: UserRepository,

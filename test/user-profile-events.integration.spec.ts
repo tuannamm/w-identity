@@ -1,3 +1,4 @@
+import { StatusBackfill } from '../src/infrastructure/status-backfill';
 import { randomUUID } from 'node:crypto';
 import { Module, type INestApplicationContext } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
@@ -139,8 +140,13 @@ describe('user.profile_updated transactional outbox on real MongoDB', () => {
     );
   });
 
-  it('uses the account reading for a user with no stored status', async () => {
+  it('persists a missing status without announcing a status change', async () => {
     await repository.recordStatus(actor.userId, true, true, names);
+    expect(
+      await connection
+        .collection('users')
+        .findOne({ keycloakUserId: actor.userId }),
+    ).toMatchObject({ status: 'active' });
     expect(await statusEvents()).toEqual([]);
     await repository.recordStatus(actor.userId, false, true, names);
     expect(await statusEvents()).toEqual([
@@ -150,10 +156,76 @@ describe('user.profile_updated transactional outbox on real MongoDB', () => {
           userId: actor.userId,
           status: 'disabled',
           previousStatus: 'active',
-          entityVersion: 1,
+          entityVersion: 2,
         },
       ],
     ]);
+  });
+
+  it('backfills missing statuses from Keycloak once and preserves concurrent writes', async () => {
+    const users = connection.collection('users');
+    await users.insertMany([
+      { keycloakUserId: 'active' },
+      { keycloakUserId: 'disabled' },
+      { keycloakUserId: 'race' },
+      { keycloakUserId: 'known', status: 'disabled' },
+    ]);
+    const get = jest.fn(async (userId: string) => {
+      if (userId === 'race')
+        await users.updateOne(
+          { keycloakUserId: userId },
+          { $set: { status: 'disabled' } },
+        );
+      return {
+        userId,
+        username: userId,
+        enabled: userId !== 'disabled',
+        emailVerified: false,
+      };
+    });
+    const backfill = new StatusBackfill(connection, {
+      get,
+    } as unknown as IdentityProviderPort);
+    await Promise.all([backfill.onModuleInit(), backfill.onModuleInit()]);
+    expect(await users.findOne({ keycloakUserId: 'active' })).toMatchObject({
+      status: 'active',
+    });
+    for (const userId of ['disabled', 'race', 'known'])
+      expect(await users.findOne({ keycloakUserId: userId })).toMatchObject({
+        status: 'disabled',
+      });
+    const calls = get.mock.calls.length;
+    await backfill.onModuleInit();
+    expect(get).toHaveBeenCalledTimes(calls);
+    expect(await users.countDocuments({ status: { $exists: false } })).toBe(0);
+    expect(await events()).toHaveLength(0);
+  });
+
+  it('the admin seeder persists status for an existing Keycloak account', async () => {
+    const { identity, account } = identityFixture();
+    identity.findByUsername = jest.fn(async () => account);
+    const seeder = new AdminSeeder(identity, repository);
+    await seeder.seed({
+      username: account.username,
+      email: 'admin@example.test',
+      password: 'temporary',
+    });
+    expect(
+      await connection
+        .collection('users')
+        .findOne({ keycloakUserId: account.userId }),
+    ).toMatchObject({ status: 'active' });
+    await seeder.seed({
+      username: account.username,
+      email: 'admin@example.test',
+      password: 'temporary',
+    });
+    expect(
+      await connection
+        .collection('users')
+        .countDocuments({ keycloakUserId: account.userId }),
+    ).toBe(1);
+    expect(await statusEvents()).toHaveLength(0);
   });
 
   it('commits users and the exact v1 event together using the Keycloak sub', async () => {

@@ -22,7 +22,7 @@ function fixtures() {
   };
   const profiles = {
     findByUserId: jest.fn(async () => null as object | null),
-    update: jest.fn(async () => ({})),
+    recordStatus: jest.fn(async () => undefined),
     recordCreated: jest.fn(async () => undefined),
   };
   const seeder = new AdminSeeder(identity as never, profiles as never);
@@ -106,11 +106,11 @@ describe('AdminSeeder', () => {
     const { identity, profiles, seeder } = fixtures();
     identity.findByUsername.mockResolvedValue(account('kc-9'));
     await seeder.seed(config);
-    expect(profiles.update).toHaveBeenCalledWith(
-      'kc-9',
-      {},
-      { userId: 'kc-9', username: 'admin', displayName: 'admin' },
-    );
+    expect(profiles.recordStatus).toHaveBeenCalledWith('kc-9', true, true, {
+      userId: 'kc-9',
+      username: 'admin',
+      displayName: 'admin',
+    });
     expect(identity.setTemporaryPassword).not.toHaveBeenCalled();
   });
   it('preserves an existing profile on repeated runs', async () => {
@@ -119,18 +119,18 @@ describe('AdminSeeder', () => {
     profiles.findByUserId.mockResolvedValue({ phoneNumber: '0123456789' });
     await seeder.seed(config);
     await seeder.seed(config);
-    expect(profiles.update).toHaveBeenCalledTimes(2);
-    expect(profiles.update).toHaveBeenLastCalledWith(
-      'kc-9',
-      {},
-      { userId: 'kc-9', username: 'admin', displayName: 'admin' },
-    );
+    expect(profiles.recordStatus).toHaveBeenCalledTimes(2);
+    expect(profiles.recordStatus).toHaveBeenLastCalledWith('kc-9', true, true, {
+      userId: 'kc-9',
+      username: 'admin',
+      displayName: 'admin',
+    });
     expect(identity.setTemporaryPassword).not.toHaveBeenCalled();
   });
   it('retries a failed profile write without resetting an existing password', async () => {
     const { identity, profiles, seeder } = fixtures();
     identity.findByUsername.mockResolvedValue(account('kc-9'));
-    profiles.update.mockRejectedValueOnce(
+    profiles.recordStatus.mockRejectedValueOnce(
       new Error('Profile storage unavailable'),
     );
     await expect(seeder.seed(config)).rejects.toThrow(
@@ -141,7 +141,7 @@ describe('AdminSeeder', () => {
       created: false,
     });
     expect(identity.setTemporaryPassword).not.toHaveBeenCalled();
-    expect(profiles.update).toHaveBeenCalledTimes(2);
+    expect(profiles.recordStatus).toHaveBeenCalledTimes(2);
   });
   it('explains a half-finished creation without leaking the password', async () => {
     const { identity, profiles, seeder } = fixtures();
@@ -168,9 +168,9 @@ it('seed-admin uses the current account name even for an existing profile', asyn
   } as never);
   profiles.findByUserId.mockResolvedValue({ locale: 'vi' });
   await seeder.seed(config);
-  expect(profiles.update).toHaveBeenCalledWith(
-    'kc-9',
-    {},
-    { userId: 'kc-9', username: 'admin', displayName: 'Admin User' },
-  );
+  expect(profiles.recordStatus).toHaveBeenCalledWith('kc-9', true, true, {
+    userId: 'kc-9',
+    username: 'admin',
+    displayName: 'Admin User',
+  });
 });
